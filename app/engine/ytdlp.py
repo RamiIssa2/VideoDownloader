@@ -491,7 +491,9 @@ def parse_video_info(output: str) -> VideoInfo:
 
     # Some sites return a single format at the top level, with no "formats" list.
     raw_formats = data.get("formats") or [data]
-    formats = tuple(f for f in map(_parse_format, raw_formats) if f is not None)
+    duration = data.get("duration")
+    parsed = (_parse_format(raw, duration) for raw in raw_formats)
+    formats = tuple(f for f in parsed if f is not None)
     return VideoInfo(
         video_id=str(data.get("id") or ""),
         title=data.get("title") or "Untitled",
@@ -503,7 +505,23 @@ def parse_video_info(output: str) -> VideoInfo:
     )
 
 
-def _parse_format(raw: dict) -> FormatInfo | None:
+def _estimated_size(raw: dict, duration: float | None) -> int | None:
+    """Bitrate times duration, for sites that give no size (yt-dlp leaves it out
+    for streaming manifests, where the bitrate is often a maximum)."""
+    bitrate = raw.get("tbr")  # in kilobits per second
+    if not duration:
+        # A manifest may only give the length of each segment.
+        parts = [p.get("duration") for p in raw.get("fragments") or []]
+        timed = [d for d in parts[1:] if d]
+        # The first entry can be a setup segment, which has no length.
+        if parts and len(timed) >= len(parts) - 1:
+            duration = sum(d for d in parts if d)
+    if not bitrate or not duration:
+        return None
+    return int(duration * bitrate * 125)
+
+
+def _parse_format(raw: dict, duration: float | None = None) -> FormatInfo | None:
     # In yt-dlp, "none" means the stream is absent; a missing value means unknown.
     vcodec, acodec = raw.get("vcodec"), raw.get("acodec")
     if vcodec == "none" and acodec == "none":
@@ -518,7 +536,8 @@ def _parse_format(raw: dict) -> FormatInfo | None:
         fps=raw.get("fps"),
         has_video=has_video,
         has_audio=has_audio,
-        size_bytes=raw.get("filesize") or raw.get("filesize_approx"),
+        size_bytes=(raw.get("filesize") or raw.get("filesize_approx")
+                    or _estimated_size(raw, duration)),
         width=raw.get("width"),
         vcodec=vcodec,
         acodec=acodec,

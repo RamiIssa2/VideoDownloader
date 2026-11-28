@@ -140,7 +140,15 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - [x] Milestone 2 complete: window with sidebar (committed and pushed)
 - [x] Sources and staged pages: 97 tests and window tests 1-10 pass (including safe overwrite); committed and pushed
   - [x] Longer Direct warning (VPN advice): verified, committed and pushed
-- [ ] Milestone 3: code provided (120 tests pass in Claude's environment; not yet run with the real window or real yt-dlp)
+- [ ] Milestone 3: tested with the local stream (2026-11-28)
+  - [x] 120 tests pass; all 3 types and qualities 720p/360p shown; audio only hides Quality
+  - [x] Video with audio, audio only (.m4a), Rename/Overwrite and silent video work
+  - [x] FFmpeg merging works (FFprobe showed one video and one audio stream)
+  - [ ] Confirm a 720p choice gives 1280x720 (the checked file was 640x360; cause not yet confirmed)
+  - [ ] Confirm the `.mp4` still plays after the audio-only download
+  - [ ] Size estimate fix (was "unknown" for the stream): code provided
+  - [ ] Overlapping warning fix: code provided
+  - [ ] Real YouTube download not tested
   - [x] YouTube Get details has worked with both connection options in testing (download not tested)
   - [x] 75 tests and window tests 1-7 pass on my PC; YouTube Get details works with Direct (no YouTube download)
   - [x] Spacing between fields and buttons: approved
@@ -159,10 +167,10 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Apply `milestone3.zip` and run the tests (expect 120).
-2. Run the local merge test below.
-3. Optionally test a real download from a source that permits downloading.
-4. Commit and push, then start Milestone 4 (resume and queue) after agreeing on its design.
+1. Apply `fixes.zip` and run the tests (expect 123).
+2. Check the size estimate and the Direct warning layout.
+3. Download video with audio at 720p under a new name; check it with FFprobe and the log.
+4. Commit and push, then agree on the Milestone 4 design (resume and queue).
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
 
@@ -230,7 +238,8 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 - Using account cookies with yt-dlp risks a temporary or permanent account ban. Never commit or share cookies or unreviewed verbose output.
 - `youtube:skip=hls` hides HLS-only formats (e.g. some live streams).
 - YouTube can offer many dubbed audio tracks (and DRC variants). The app relies on yt-dlp's ranking to pick the original (not yet checked on a real download).
-- The size estimate imitates yt-dlp's choice, so it can differ from the real download.
+- The size estimate imitates yt-dlp's choice, so it can differ from the real download. For streaming manifests it uses bitrate x duration, which can be too high.
+- The local audio test doesn't exercise the same-name video deletion risk (`.m4a` vs `.mp4`); automated tests check that audio is staged.
 - The best streams may use codecs (e.g. AV1) that some players can't play. Format choice is a future feature.
 - Different types can produce the same file name; the app then asks to rename or overwrite.
 - Audio only: an existing file is detected only after the audio has been downloaded, so choosing Overwrite downloads it again.
@@ -261,3 +270,4 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-11-28 | Approved the Milestone 3 design (all 7 points) |
 | 2026-11-28 | Audio-only downloads use a staging folder to protect existing files; partial files separated by type and quality |
 | 2026-11-28 | FFmpeg merging is tested with a locally generated stream |
+| 2026-11-28 | When no size is given, estimate it from bitrate x duration; the Download page scrolls and wrapped text keeps its height |

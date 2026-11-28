@@ -3,8 +3,10 @@
 from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtWidgets import (
     QComboBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
+    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -41,7 +43,12 @@ class DownloadArea(QWidget):
         layout.addLayout(row)
 
         self._stack = QStackedWidget()
-        layout.addWidget(self._stack, 1)
+        # If the page is taller than the window, it scrolls instead of squeezing.
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(self._stack)
+        layout.addWidget(scroll, 1)
 
         self.pages = {}
         for source in SOURCES:

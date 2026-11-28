@@ -202,3 +202,27 @@ def test_file_left_in_staging_is_still_delivered(tools, tmp_path):
 def test_missing_format_is_not_reported_as_missing_video():
     assert classify("ERROR: [x] 1: Requested format is not available. Use --list"
                     ) is ErrorKind.FORMAT_UNAVAILABLE
+
+
+def manifest(**top):
+    segments = [{"url": "init"}, {"duration": 8.0}, {"duration": 2.0}]
+    return parse_video_info(json.dumps({"id": "m", "title": "m", **top, "formats": [
+        {"vcodec": "avc1", "acodec": "none", "height": 720, "tbr": 800,
+         "manifest_url": "x", "fragments": segments},
+        {"vcodec": "none", "acodec": "mp4a", "tbr": 80,
+         "manifest_url": "x", "fragments": segments}]}))
+
+
+def test_size_is_estimated_from_segment_lengths():
+    assert estimate_size(manifest(), VIDEO, 720) == 880 * 125 * 10
+
+
+def test_the_video_duration_is_preferred():
+    assert estimate_size(manifest(duration=20), AUDIO, None) == 80 * 125 * 20
+
+
+def test_no_estimate_if_segment_lengths_are_missing():
+    info = parse_video_info(json.dumps({"id": "m", "formats": [
+        {"vcodec": "none", "acodec": "mp4a", "tbr": 80,
+         "fragments": [{"url": "a"}, {"url": "b"}, {"duration": 2.0}]}]}))
+    assert estimate_size(info, AUDIO, None) is None
