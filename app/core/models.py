@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 
 
 class ConnectionMode(Enum):
@@ -48,3 +49,32 @@ class VideoInfo:
     @property
     def has_audio(self) -> bool:
         return any(f.has_audio for f in self.formats)
+
+
+@dataclass(frozen=True)
+class DownloadRequest:
+    url: str
+    folder: Path
+    name: str | None = None          # without extension; None = use the title
+    max_quality: int | None = None   # e.g. 720; None = best available
+    connection: ConnectionMode = ConnectionMode.SYSTEM_PROXY
+
+
+@dataclass(frozen=True)
+class Progress:
+    downloaded_bytes: int | None
+    total_bytes: int | None          # may be an estimate
+    speed: float | None              # bytes per second
+    eta_seconds: int | None
+
+    @property
+    def percent(self) -> float | None:
+        if self.downloaded_bytes is None or not self.total_bytes:
+            return None
+        return min(100.0, 100.0 * self.downloaded_bytes / self.total_bytes)
+
+
+@dataclass(frozen=True)
+class DownloadResult:
+    path: Path | None
+    already_existed: bool = False

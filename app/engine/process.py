@@ -1,9 +1,12 @@
 """Run an external program, stopping its whole process tree if needed."""
 
 import os
+import queue
 import signal
 import subprocess
-from collections.abc import Sequence
+import threading
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 
@@ -50,3 +53,57 @@ def run_process(command: Sequence[str], timeout: float) -> ProcessResult:
         process.communicate()
         raise
     return ProcessResult(process.returncode, stdout, stderr)
+
+
+def stream_process(
+    command: Sequence[str],
+    on_line: Callable[[str], None],
+    idle_timeout: float,
+) -> int:
+    """Run a command, passing each output line (stdout and stderr) to on_line.
+
+    There is no total time limit, since downloads can be long. TimeoutExpired is
+    raised only after idle_timeout seconds without any output.
+    """
+    process = subprocess.Popen(
+        list(command),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        start_new_session=os.name != "nt",
+    )
+    lines: queue.Queue[str | None] = queue.Queue()
+
+    def read_output() -> None:
+        for line in process.stdout:
+            lines.put(line.rstrip("\r\n"))
+        lines.put(None)  # end of output
+
+    reader = threading.Thread(target=read_output, daemon=True)
+    reader.start()
+    try:
+        last_output = time.monotonic()
+        while True:
+            try:
+                # Short waits keep Ctrl+C responsive on Windows.
+                line = lines.get(timeout=0.2)
+            except queue.Empty:
+                if time.monotonic() - last_output > idle_timeout:
+                    raise subprocess.TimeoutExpired(list(command), idle_timeout)
+                continue
+            if line is None:
+                break
+            last_output = time.monotonic()
+            on_line(line)
+        return process.wait(timeout=30)
+    except BaseException:
+        kill_tree(process)
+        process.wait()
+        raise
+    finally:
+        reader.join(timeout=5)
+        process.stdout.close()

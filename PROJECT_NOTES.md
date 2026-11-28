@@ -87,6 +87,7 @@ Rules:
 - Each sidebar item is its own page.
 
 ## 5. Design notes
+- **Download (Milestone 1):** one yt-dlp run, plus one extra attempt after 10 s for network or timeout errors only (yt-dlp also retries 5 times). Partial files go in `<folder>\.incomplete\<link hash>`. Default name is `title [id]`. Never overwrite. Stop after 10 minutes without output.
 - **Requests:** One yt-dlp run per user action (it makes several web requests). No background polling or automatic checks. No automatic retry after bot-check or rate-limit errors. Never switch connection mode automatically. Limit network retries; reuse details already read where safe; leave yt-dlp's cache on. Add pauses between playlist items.
 - **Resume:** Keep partial files and use yt-dlp's continue and retry options. The app also needs its own waiting and retry logic, plus a saved queue. On retry, run again from the original page link, with the same folder, name and format, because media links can expire. Resuming depends on server and format support, so test it, especially for live streams.
 - **Cancel or pause:** Stop the whole process tree, including FFmpeg. Pause keeps partial files.
@@ -128,15 +129,16 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
   - [x] 26 tests pass (Python 3.14.10, pytest 9.2.0)
   - [x] Invalid link is reported and logged
   - [x] `info` reads a Wikimedia Commons video (first try timed out and was reported as NETWORK; second worked)
-  - [ ] YouTube through the app: not working yet. Back-to-back `-F` runs: direct (`--proxy=`) listed formats up to 1080p; system proxy hit the bot check. Download not yet tested
-- [ ] Connection option (`--direct`), fewer requests, vertical quality fix: code provided, not yet verified on my PC
-- [ ] Milestone 1, step 2: download one video with progress
+  - [x] YouTube details through the app work with `--direct` (system proxy hit the bot check earlier). Download not yet tested
+- [x] Connection option (`--direct`), fewer requests, vertical quality fix: verified on my PC (34 tests; YouTube `info --direct` listed 144p-1080p; Wikimedia works with system proxy). Commit `1c0d6fb` (includes step 1 code), pushed
+- [ ] Milestone 1, step 2: download one video with progress (code provided; not yet run with real yt-dlp)
 
 Code: `app/main.py` and `app/ui/` (empty window); `app/infra/` (paths, redacting rotating logs); `app/core/models.py`; `app/engine/` (errors, process runner, yt-dlp wrapper); `app/cli.py`; `tests/`.
 
 Commands (from the project root, using `.\.venv\Scripts\python.exe`):
 - App: `-m app.main`
 - Video details: `-m app.cli info "<link>"` (add `--direct` to skip the system proxy)
+- Download: `-m app.cli download "<link>" [--folder PATH] [--name NAME] [--max-quality P] [--direct]`
 - Tests: `-m pytest` (install with `-m pip install -r requirements-dev.txt`; pytest 9.2.0)
 
 Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt` = that file plus development tools.
@@ -144,12 +146,12 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Extract `connection-option.zip`, run tests (expect 34 passed).
-2. One `info --direct` test on YouTube (only if safe), and one `info` on Wikimedia.
-3. Commit and push.
-4. Step 2: download one video (test downloads with a video licensed for reuse).
+1. Extract `milestone1-step2.zip`, run tests (expect 61 passed).
+2. Download a reuse-licensed video (Wikimedia): check playback, custom name, repeat run, Ctrl+C then resume.
+3. Commit and push. That completes Milestone 1.
+4. Milestone 2: basic UI with sidebar.
 
-Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent). Commit of Milestone 1 step 1 not yet confirmed.
+Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
 
 ## 9. Open questions
 - Arabic may be added later (undecided). For now, keep UI text translatable (Qt `tr()`) and use layouts that can mirror for right-to-left. No Arabic work yet.
@@ -171,9 +173,10 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 - A link to both a video and a playlist currently reads only the video; the choice prompt comes in Milestone 5.
 - YouTube bot check (2026-11-27). A verbose run reached YouTube and still got `LOGIN_REQUIRED`, with tools and Deno detected. Network reputation is a possible cause, not confirmed.
 - Using account cookies with yt-dlp risks a temporary or permanent account ban. Never commit or share cookies or unreviewed verbose output.
-- Vertical quality label bug (1080x1920 shown as 1920p): fix provided, awaiting verification.
 - `youtube:skip=hls` hides HLS-only formats (e.g. some live streams).
 - YouTube can offer many dubbed audio tracks (and DRC variants). Audio selection must prefer the original track (Milestone 3).
+- Custom names replace `%` and `$` with `_`; folders containing them are rejected.
+- Resuming after Ctrl+C or a disconnect is not yet verified. Waiting for the connection and a saved queue come in Milestone 4.
 
 ## 12. Decision log
 | Date | Decision |

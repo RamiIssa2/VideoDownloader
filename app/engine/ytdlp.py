@@ -1,22 +1,46 @@
 """Talk to yt-dlp.exe. Nothing outside the engine builds yt-dlp commands."""
 
+import hashlib
 import json
 import logging
 import subprocess
+import time
+from collections import deque
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from app.core.models import ConnectionMode, FormatInfo, VideoInfo
+from app.core.filenames import sanitize_filename
+from app.core.models import (
+    ConnectionMode,
+    DownloadRequest,
+    DownloadResult,
+    FormatInfo,
+    Progress,
+    VideoInfo,
+)
 from app.engine.errors import EngineError, ErrorKind, classify
-from app.engine.process import ProcessResult, run_process
+from app.engine.process import ProcessResult, run_process, stream_process
 
 log = logging.getLogger(__name__)
 
 INFO_TIMEOUT_SECONDS = 180
 REQUIRED_TOOLS = ("yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe", "deno.exe")
 
+# Stop a download only after this long with no output (merging can be quiet).
+IDLE_TIMEOUT_SECONDS = 600
+# One extra attempt, for temporary network failures only.
+MAX_ATTEMPTS = 2
+RETRY_DELAY_SECONDS = 10
+RETRYABLE = (ErrorKind.NETWORK, ErrorKind.TIMEOUT)
+INCOMPLETE_DIR = ".incomplete"
+
+_PROGRESS = "PROGRESS|"
+_FINAL = "FINALPATH|"
+
 Runner = Callable[[list[str], float], ProcessResult]
+Streamer = Callable[[list[str], Callable[[str], None], float], int]
 
 
 def validate_url(url: str) -> str:
@@ -32,18 +56,24 @@ def validate_url(url: str) -> str:
 
 
 class YtDlpEngine:
-    def __init__(self, tools_dir: Path, runner: Runner = run_process) -> None:
+    def __init__(
+        self,
+        tools_dir: Path,
+        runner: Runner = run_process,
+        streamer: Streamer = stream_process,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
         self._tools_dir = tools_dir
         self._runner = runner
+        self._streamer = streamer
+        self._sleep = sleep
 
     def _check_tools(self) -> None:
         missing = [n for n in REQUIRED_TOOLS if not (self._tools_dir / n).is_file()]
         if missing:
             raise EngineError(ErrorKind.TOOL_MISSING, ", ".join(missing))
 
-    def build_info_command(
-        self, url: str, connection: ConnectionMode = ConnectionMode.SYSTEM_PROXY
-    ) -> list[str]:
+    def _base_command(self, connection: ConnectionMode) -> list[str]:
         tools = self._tools_dir
         # "--proxy=" (empty value) means a direct connection.
         proxy = ["--proxy="] if connection is ConnectionMode.DIRECT else []
@@ -63,11 +93,161 @@ class YtDlpEngine:
             "--extractor-retries", "1",
             "--extractor-args", "youtube:skip=hls",
             "--no-playlist",         # video+playlist link: take the video
-            "--flat-playlist",       # pure playlist link: answer quickly
+            "--flat-playlist",       # pure playlist link: don't process its videos
+        ]
+
+    def build_info_command(
+        self, url: str, connection: ConnectionMode = ConnectionMode.SYSTEM_PROXY
+    ) -> list[str]:
+        return [
+            *self._base_command(connection),
             "--dump-single-json",
             "--",                    # the URL can never be read as an option
             url,
         ]
+
+    def build_download_command(self, request: DownloadRequest) -> list[str]:
+        folder = request.folder
+        if request.name is None:
+            # The id keeps different videos with the same title apart.
+            template = "%(title).150B [%(id)s].%(ext)s"
+        else:
+            template = f"{sanitize_filename(request.name)}.%(ext)s"
+        # Each link gets its own folder for partial files, so a download can never
+        # resume from another video's data just because the names match.
+        key = hashlib.sha256(request.url.encode("utf-8")).hexdigest()[:12]
+        quality = []
+        if request.max_quality is not None:
+            # Prefer the best quality up to this; else the smallest available.
+            quality = ["--format-sort", f"res:{request.max_quality}"]
+        return [
+            *self._base_command(request.connection),
+            "--paths", f"home:{folder}",
+            "--paths", f"temp:{folder / INCOMPLETE_DIR / key}",
+            "--output", template,
+            "--windows-filenames",
+            "--no-overwrites",
+            "--continue",
+            "--retries", "5",
+            "--fragment-retries", "5",
+            "--retry-sleep", "exp=1:20",
+            "--retry-sleep", "fragment:exp=1:20",
+            "--abort-on-unavailable-fragments",  # never save a file with gaps
+            *quality,
+            "--newline",
+            "--progress",
+            "--progress-template",
+            f"download:{_PROGRESS}%(progress.downloaded_bytes)s|"
+            "%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|"
+            "%(progress.speed)s|%(progress.eta)s",
+            "--print", f"after_move:{_FINAL}%(filepath)s",
+            "--no-simulate",         # --print must not turn this into a dry run
+            "--no-quiet",
+            "--",
+            request.url,
+        ]
+
+    def download(
+        self,
+        request: DownloadRequest,
+        on_progress: Callable[[Progress], None] = lambda progress: None,
+        on_status: Callable[[str], None] = lambda message: None,
+    ) -> DownloadResult:
+        """Download one video. Raises EngineError."""
+        request = replace(request, url=validate_url(request.url),
+                          folder=request.folder.expanduser().resolve())
+        if request.name is not None and not sanitize_filename(request.name):
+            raise EngineError(ErrorKind.FILE_PROBLEM, "That file name can't be used.")
+        if any(c in str(request.folder) for c in "%$"):
+            raise EngineError(ErrorKind.FILE_PROBLEM,
+                              "Choose a folder whose path has no % or $.")
+        self._check_tools()
+        try:
+            request.folder.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            log.exception("Could not create the download folder")
+            raise EngineError(ErrorKind.FILE_PROBLEM, str(exc)) from exc
+
+        command = self.build_download_command(request)
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            log.info("Download attempt %d (%s): %s",
+                     attempt, request.connection.value, request.url)
+            try:
+                result = self._download_once(command, on_progress, on_status)
+            except EngineError as exc:
+                if exc.kind not in RETRYABLE or attempt == MAX_ATTEMPTS:
+                    raise
+                log.warning("Temporary failure (%s); retrying", exc.kind.name)
+                on_status(f"Network problem. Trying again in "
+                          f"{RETRY_DELAY_SECONDS} seconds...")
+                self._sleep(RETRY_DELAY_SECONDS)
+            else:
+                _remove_empty_dirs(command)
+                return result
+        raise AssertionError("unreachable")
+
+    def _download_once(
+        self,
+        command: list[str],
+        on_progress: Callable[[Progress], None],
+        on_status: Callable[[str], None],
+    ) -> DownloadResult:
+        final_path: Path | None = None
+        already_existed = False
+        is_playlist = False
+        recent: deque[str] = deque(maxlen=40)  # context for the log on failure
+        errors: list[str] = []
+
+        def handle(line: str) -> None:
+            nonlocal final_path, already_existed, is_playlist
+            if line.startswith(_PROGRESS):
+                progress = parse_progress(line)
+                if progress is not None:
+                    on_progress(progress)
+                return
+            if line.startswith(_FINAL):
+                final_path = Path(line.removeprefix(_FINAL))
+                return
+            recent.append(line)
+            if line.startswith("WARNING:"):
+                log.warning("yt-dlp: %s", line.removeprefix("WARNING:").strip())
+            elif line.startswith("ERROR:"):
+                errors.append(line)
+            elif line.startswith("[download] Destination:"):
+                on_status("Downloading a stream...")
+            elif line.startswith("[Merger]"):
+                on_status("Combining video and audio...")
+            elif (line.endswith("has already been downloaded")
+                    # A finished partial stream (e.g. after a retry) doesn't count.
+                    and INCOMPLETE_DIR not in line):
+                already_existed = True
+            elif line.startswith("[download] Downloading playlist:"):
+                is_playlist = True
+
+        try:
+            returncode = self._streamer(command, handle, IDLE_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            log.error("No output for %s seconds; stopped", IDLE_TIMEOUT_SECONDS)
+            raise EngineError(ErrorKind.TIMEOUT) from None
+        except OSError as exc:
+            log.exception("Could not run yt-dlp")
+            raise EngineError(ErrorKind.TOOL_PROBLEM, str(exc)) from exc
+
+        output = "\n".join(recent)
+        if returncode != 0:
+            kind = classify("\n".join(errors) or output)
+            log.error("Download failed (exit %s, %s):\n%s",
+                      returncode, kind.name, output)
+            raise EngineError(kind, errors[-1] if errors else "")
+        if is_playlist:
+            log.warning("Playlist link given; not supported yet")
+            raise EngineError(ErrorKind.PLAYLIST)
+        if final_path is None and not already_existed:
+            log.error("yt-dlp finished without reporting a file:\n%s", output)
+            raise EngineError(ErrorKind.UNKNOWN, "No file was reported.")
+        log.info("Download finished: %s (already existed: %s)",
+                 final_path, already_existed)
+        return DownloadResult(final_path, already_existed)
 
     def get_video_info(
         self, url: str, connection: ConnectionMode = ConnectionMode.SYSTEM_PROXY
@@ -102,6 +282,37 @@ class YtDlpEngine:
         info = parse_video_info(result.stdout)
         log.info("Details read: id=%s, formats=%d", info.video_id, len(info.formats))
         return info
+
+
+def _remove_empty_dirs(command: list[str]) -> None:
+    """Tidy this download's partial-files folder. Non-empty folders are kept."""
+    temp = next(Path(a.removeprefix("temp:")) for a in command if a.startswith("temp:"))
+    for folder in (temp, temp.parent):
+        try:
+            folder.rmdir()
+        except OSError:
+            pass
+
+
+def parse_progress(line: str) -> Progress | None:
+    parts = line.removeprefix(_PROGRESS).split("|")
+    if len(parts) != 5:
+        return None
+
+    def number(text: str) -> float | None:
+        try:
+            return float(text)
+        except ValueError:  # yt-dlp writes "NA" for unknown values
+            return None
+
+    downloaded, total, estimate, speed, eta = map(number, parts)
+    total = total or estimate
+    return Progress(
+        downloaded_bytes=None if downloaded is None else int(downloaded),
+        total_bytes=None if not total else int(total),
+        speed=speed,
+        eta_seconds=None if eta is None else int(eta),
+    )
 
 
 def parse_video_info(output: str) -> VideoInfo:

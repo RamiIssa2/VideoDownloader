@@ -15,6 +15,7 @@ class ErrorKind(Enum):
     PLAYLIST = "This is a playlist link. Playlists aren't supported yet."
     TOOL_MISSING = "A required tool is missing from the tools folder."
     TOOL_PROBLEM = "A download tool failed to run correctly."
+    FILE_PROBLEM = "Couldn't save the file. Check the folder, permissions and disk space."
     UNKNOWN = "Something went wrong. See the log for details."
 
 
@@ -35,6 +36,9 @@ class EngineError(Exception):
 # These match human-readable text, which can change between yt-dlp versions.
 _PATTERNS: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
     (ErrorKind.DRM, ("drm protect", "drm-protect")),
+    (ErrorKind.FILE_PROBLEM, ("no space left", "permission denied", "access is denied",
+                              "unable to open for writing", "unable to rename",
+                              "unable to create directory")),
     (ErrorKind.UNSUPPORTED_SITE, ("unsupported url",)),
     (ErrorKind.RATE_LIMITED, ("http error 429", "too many requests", "rate-limit")),
     (ErrorKind.SIGN_IN_REQUIRED, ("sign in to", "login required", "private video",
@@ -45,7 +49,8 @@ _PATTERNS: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
                          "connection reset", "connection refused",
                          "connection aborted", "network is unreachable",
                          "transporterror", "unable to connect",
-                         "remote end closed connection", "ssl:")),
+                         "remote end closed connection", "ssl:",
+                         "more expected")),
 )
 
 
