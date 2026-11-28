@@ -10,6 +10,12 @@ class ConnectionMode(Enum):
     DIRECT = "direct"              # skip the proxy; may expose the real IP address
 
 
+class DownloadMode(Enum):
+    VIDEO_AUDIO = "video with audio"
+    AUDIO_ONLY = "audio only"
+    VIDEO_ONLY = "video without audio"
+
+
 @dataclass(frozen=True)
 class FormatInfo:
     format_id: str
@@ -20,6 +26,13 @@ class FormatInfo:
     has_audio: bool
     size_bytes: int | None
     width: int | None = None
+    # yt-dlp's values: "none" means the stream is absent, None means unknown.
+    vcodec: str | None = None
+    acodec: str | None = None
+    bitrate: float | None = None
+    # How the site ranks this track; higher wins (original language is highest).
+    language_preference: float = -1
+    source_quality: float = -1
 
     @property
     def quality(self) -> int | None:
@@ -63,6 +76,7 @@ class DownloadRequest:
     connection: ConnectionMode = ConnectionMode.SYSTEM_PROXY
     extra_args: tuple[str, ...] = () # source-specific yt-dlp options
     overwrite: bool = False          # replace an existing file, once complete
+    mode: DownloadMode = DownloadMode.VIDEO_AUDIO
 
 
 @dataclass(frozen=True)

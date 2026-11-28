@@ -11,6 +11,8 @@ class ErrorKind(Enum):
     RATE_LIMITED = "The website is limiting requests. Wait a while and try again."
     SIGN_IN_REQUIRED = "The website requires signing in or a verification check."
     UNAVAILABLE = "This video isn't available."
+    FORMAT_UNAVAILABLE = ("That type or quality isn't available now. Cancel, then "
+                          "get the details again.")
     DRM = "This content is copy-protected (DRM) and can't be downloaded."
     PLAYLIST = "This is a playlist link. Playlists aren't supported yet."
     TOOL_MISSING = "A required tool is missing from the tools folder."
@@ -43,6 +45,7 @@ _PATTERNS: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
     (ErrorKind.RATE_LIMITED, ("http error 429", "too many requests", "rate-limit")),
     (ErrorKind.SIGN_IN_REQUIRED, ("sign in to", "login required", "private video",
                                   "members-only", "confirm your age")),
+    (ErrorKind.FORMAT_UNAVAILABLE, ("requested format is not available",)),
     (ErrorKind.UNAVAILABLE, ("video unavailable", "has been removed",
                              "not available", "http error 404")),
     (ErrorKind.NETWORK, ("getaddrinfo failed", "failed to resolve", "timed out",

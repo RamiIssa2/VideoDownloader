@@ -15,6 +15,7 @@ from pathlib import Path
 
 from app.core.models import (
     ConnectionMode,
+    DownloadMode,
     DownloadRequest,
     DownloadResult,
     Progress,
@@ -131,13 +132,16 @@ class DownloadSession:
         on_progress: Callable[[Progress], None],
         on_status: Callable[[str], None],
         overwrite: bool = False,
+        mode: DownloadMode = DownloadMode.VIDEO_AUDIO,
+        max_quality: int | None = None,
     ) -> Job:
         self._require(State.READY)
         url, connection = self._fetch_details
         self.request = DownloadRequest(url, folder, name or None,
                                        connection=connection,
                                        extra_args=self._extra_args,
-                                       overwrite=overwrite)
+                                       overwrite=overwrite, mode=mode,
+                                       max_quality=max_quality)
         fresh = self._clock() - self._fetched_at < INFO_MAX_AGE_SECONDS
         info_json = self.info.raw_json if fresh else None
         return self._download_job(info_json, on_progress, on_status)

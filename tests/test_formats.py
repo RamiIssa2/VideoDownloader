@@ -1,0 +1,204 @@
+"""Download types, quality choices, size estimates and their safety rules."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from app.core.models import DownloadMode, DownloadRequest
+from app.core.selection import (
+    available_modes,
+    default_quality,
+    estimate_size,
+    qualities,
+)
+from app.engine.errors import EngineError, ErrorKind, classify
+from app.engine.ytdlp import (
+    REQUIRED_TOOLS,
+    YtDlpEngine,
+    output_folders,
+    parse_video_info,
+    partial_dir,
+)
+
+URL = "https://example.com/v?v=1"
+VIDEO, AUDIO, SILENT = (
+    DownloadMode.VIDEO_AUDIO, DownloadMode.AUDIO_ONLY, DownloadMode.VIDEO_ONLY)
+
+
+def info_from(*formats):
+    return parse_video_info(json.dumps(
+        {"id": "1", "title": "T", "formats": list(formats)}))
+
+
+def video(height, size, codec="vp9", **extra):
+    return {"vcodec": codec, "acodec": "none", "height": height,
+            "width": height * 16 // 9, "filesize": size, **extra}
+
+
+def audio(size, codec="opus", **extra):
+    return {"vcodec": "none", "acodec": codec, "filesize": size, **extra}
+
+
+SEPARATE = info_from(
+    video(2160, 9000), video(1080, 500), video(720, 300), video(360, 100),
+    audio(40, language_preference=10), audio(70, language_preference=-1))
+COMBINED = info_from(
+    {"vcodec": "vp9", "acodec": "opus", "height": 480, "filesize": 200})
+
+
+def test_all_types_when_streams_are_separate():
+    assert available_modes(SEPARATE) == [VIDEO, AUDIO, SILENT]
+
+
+def test_no_silent_video_without_a_separate_stream():
+    assert available_modes(COMBINED) == [VIDEO, AUDIO]
+
+
+def test_audio_site_offers_audio_only():
+    assert available_modes(info_from(audio(10))) == [AUDIO]
+
+
+def test_unknown_codecs_are_not_ruled_out():
+    unknown = info_from({"format_id": "0", "ext": "mp4"})
+    assert available_modes(unknown) == [VIDEO, AUDIO]
+    assert qualities(unknown, VIDEO) == []
+
+
+def test_quality_choices_follow_the_type():
+    mixed = info_from(
+        video(720, 1),
+        {"vcodec": "avc1", "acodec": "mp4a", "height": 360, "filesize": 1})
+    assert qualities(mixed, VIDEO) == [720, 360]
+    assert qualities(mixed, SILENT) == [720]
+    assert qualities(mixed, AUDIO) == []
+
+
+@pytest.mark.parametrize("choices, expected", [
+    ([2160, 1080, 720], 1080), ([720, 480], 720),
+    ([2160, 1440], 1440), ([], None)])
+def test_default_quality(choices, expected):
+    assert default_quality(choices) == expected
+
+
+def test_size_adds_video_and_original_language_audio():
+    assert estimate_size(SEPARATE, VIDEO, 1080) == 540
+    assert estimate_size(SEPARATE, SILENT, 720) == 300
+    assert estimate_size(SEPARATE, AUDIO, None) == 40
+
+
+def test_size_follows_codec_preference():
+    info = info_from(video(1080, 800, "avc1.64"), video(1080, 500, "av01.0"),
+                     audio(40))
+    assert estimate_size(info, VIDEO, 1080) == 540
+
+
+def test_size_of_a_combined_file_is_not_counted_twice():
+    assert estimate_size(COMBINED, VIDEO, 480) == 200
+    assert estimate_size(COMBINED, AUDIO, None) == 200  # the whole download
+
+
+def test_size_is_unknown_if_any_part_is_unknown():
+    info = info_from(video(720, 300), audio(None))
+    assert estimate_size(info, VIDEO, 720) is None
+
+
+@pytest.fixture
+def tools(tmp_path):
+    folder = tmp_path / "tools"
+    folder.mkdir()
+    for name in REQUIRED_TOOLS:
+        (folder / name).touch()
+    return folder
+
+
+def option(command, name):
+    return command[command.index(name) + 1]
+
+
+@pytest.mark.parametrize("mode, selector, extract, sort", [
+    (VIDEO, "bv*+ba/b", False, True),
+    (AUDIO, "ba/b", True, False),
+    (SILENT, "bv", False, True)])
+def test_command_for_each_type(tools, tmp_path, mode, selector, extract, sort):
+    command = YtDlpEngine(tools).build_download_command(
+        DownloadRequest(URL, tmp_path, max_quality=720, mode=mode))
+    assert option(command, "--format") == selector
+    assert ("--extract-audio" in command) is extract
+    assert ("--format-sort" in command) is sort
+    assert "--audio-format" not in command  # no conversion to a chosen format
+
+
+def test_partial_files_are_separate_per_type_and_quality(tmp_path):
+    folders = {
+        partial_dir(DownloadRequest(URL, tmp_path, mode=m, max_quality=q))
+        for m, q in [(VIDEO, 720), (VIDEO, 360), (SILENT, 720), (AUDIO, None)]}
+    assert len(folders) == 4
+
+
+def test_audio_never_downloads_straight_into_the_users_folder(tmp_path):
+    home, temp = output_folders(DownloadRequest(URL, tmp_path, mode=AUDIO))
+    assert home != tmp_path and tmp_path / ".incomplete" in home.parents
+    assert temp != tmp_path
+
+
+class Producer:
+    """Acts like yt-dlp: writes a finished file into the "home" folder."""
+
+    def __init__(self, name="a.opus", blocked=False):
+        self.name, self.blocked = name, blocked
+
+    def __call__(self, command, on_line, idle_timeout):
+        home = Path(next(a for a in command if a.startswith("home:"))[5:])
+        home.mkdir(parents=True, exist_ok=True)
+        target = home / self.name
+        if self.blocked:  # an earlier finished file is still waiting there
+            target.write_text("earlier")
+            on_line('WARNING: Cannot move file "x" out of temporary directory '
+                    f'since "{target}" already exists. ')
+        else:
+            target.write_text("new")
+        on_line(f"FINALPATH|{target}")
+        return 0
+
+
+def download_audio(tools, folder, producer, **options):
+    engine = YtDlpEngine(tools, streamer=producer)
+    return engine.download(DownloadRequest(URL, folder, mode=AUDIO, **options))
+
+
+def test_audio_is_moved_into_the_folder_and_staging_removed(tools, tmp_path):
+    out = tmp_path / "out"
+    result = download_audio(tools, out, Producer())
+    assert result.path == out / "a.opus" and not result.already_existed
+    assert result.path.read_text() == "new"
+    assert not (out / ".incomplete").exists()
+
+
+def test_audio_does_not_replace_an_existing_file(tools, tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "a.opus").write_text("old")
+    result = download_audio(tools, out, Producer())
+    assert result.already_existed and result.path == out / "a.opus"
+    assert result.path.read_text() == "old"
+    assert not (out / ".incomplete").exists()
+
+
+def test_audio_overwrite_replaces_the_old_file(tools, tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "a.opus").write_text("old")
+    result = download_audio(tools, out, Producer(), overwrite=True)
+    assert not result.already_existed and result.path.read_text() == "new"
+
+
+def test_file_left_in_staging_is_still_delivered(tools, tmp_path):
+    out = tmp_path / "out"
+    result = download_audio(tools, out, Producer(blocked=True))
+    assert result.path == out / "a.opus" and result.path.read_text() == "earlier"
+
+
+def test_missing_format_is_not_reported_as_missing_video():
+    assert classify("ERROR: [x] 1: Requested format is not available. Use --list"
+                    ) is ErrorKind.FORMAT_UNAVAILABLE

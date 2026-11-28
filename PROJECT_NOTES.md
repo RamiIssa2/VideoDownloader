@@ -139,7 +139,8 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
   - [ ] Not yet tested with real downloads: separate video and audio merged by FFmpeg
 - [x] Milestone 2 complete: window with sidebar (committed and pushed)
 - [x] Sources and staged pages: 97 tests and window tests 1-10 pass (including safe overwrite); committed and pushed
-  - [ ] Longer Direct warning (VPN advice): code provided
+  - [x] Longer Direct warning (VPN advice): verified, committed and pushed
+- [ ] Milestone 3: code provided (120 tests pass in Claude's environment; not yet run with the real window or real yt-dlp)
   - [x] YouTube Get details has worked with both connection options in testing (download not tested)
   - [x] 75 tests and window tests 1-7 pass on my PC; YouTube Get details works with Direct (no YouTube download)
   - [x] Spacing between fields and buttons: approved
@@ -150,7 +151,7 @@ Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widget
 Commands (from the project root, using `.\.venv\Scripts\python.exe`):
 - App: `-m app.main`
 - Video details: `-m app.cli info "<link>"` (add `--direct` to skip the system proxy)
-- Download: `-m app.cli download "<link>" [--folder PATH] [--name NAME] [--max-quality P] [--direct]`
+- Download: `-m app.cli download "<link>" [--folder PATH] [--name NAME] [--type video|audio|video-only] [--max-quality P] [--direct]`
 - Tests: `-m pytest` (install with `-m pip install -r requirements-dev.txt`; pytest 9.2.0)
 
 Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt` = that file plus development tools.
@@ -158,18 +159,40 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Apply `vpn-warning.zip`, check the warning, commit and push.
-2. Agree on the Milestone 3 design, then build it (includes testing FFmpeg merging).
+1. Apply `milestone3.zip` and run the tests (expect 120).
+2. Run the local merge test below.
+3. Optionally test a real download from a source that permits downloading.
+4. Commit and push, then start Milestone 4 (resume and queue) after agreeing on its design.
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
 
-## Milestone 3 proposal (awaiting approval)
-- Stage 2 gets "Download type" (video with audio, audio only, video without audio) and "Quality"
-- Quality lists what the video offers; hidden for audio only
-- Default: video with audio, best quality up to 1080p
-- Audio: prefer the original language track
-- No format conversion yet; keep what the source provides (format choice stays a future feature)
-- Show estimated size where available, and a combined total for separate video and audio
+## Milestone 3 design (approved 2026-11-28)
+- After Get details: "Download type" (video with audio, audio only, video without audio) and "Quality"
+- Quality lists only what the video offers; hidden for audio only
+- Default: video with audio, best quality up to 1080p (if all are higher, the lowest)
+- Audio: original language preferred when the site identifies it (yt-dlp's ranking)
+- No format conversion: audio keeps the source codec (e.g. `.m4a`, `.opus`). Rare codecs yt-dlp can't copy may become MP3
+- Estimated download size, with separate video and audio added together; "unknown" if any part is unknown
+- Short VPN hint with the IP caution on sign-in and network errors when using System proxy
+- "Video without audio" is offered only when the source has a separate video stream without audio
+
+Implementation: choices and estimate in `app/core/selection.py`; widget in `app/ui/widgets/format_options.py`.
+
+Safety rules:
+- Audio-only downloads are built in a staging folder inside `.incomplete`, then moved. From yt-dlp's source: with `--extract-audio`, an existing same-named video can be treated as the download, converted and deleted
+- Partial files are kept separately for each link, type and quality
+
+## Local merge test (nothing is sent to any website)
+In the project root:
+
+    New-Item -ItemType Directory -Force "$env:TEMP\vdtest"
+    $ffmpeg = (Resolve-Path .\tools\ffmpeg.exe).Path
+    Push-Location "$env:TEMP\vdtest"
+    & $ffmpeg -y -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 20 -filter_complex "[0:v]split=2[a][b];[b]scale=640:360[c]" -map "[a]" -map "[c]" -map 1:a -c:v libx264 -pix_fmt yuv420p -b:v:0 1500k -b:v:1 500k -g 60 -c:a aac -b:a 128k -adaptation_sets "id=0,streams=v id=1,streams=a" -f dash manifest.mpd
+    Pop-Location
+    .\.venv\Scripts\python.exe -m http.server 8000 --bind 127.0.0.1 --directory "$env:TEMP\vdtest"
+
+Leave that window open. In a second terminal, start the app: source "Video link", connection "Direct" (the link is on this PC, so nothing leaves it), link `http://127.0.0.1:8000/manifest.mpd`.
 
 ## Source and page design (approved)
 - "Source" dropdown at the top of Download: Video link, YouTube; more later (e.g. courses, series)
@@ -206,7 +229,11 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 - YouTube bot check (2026-11-27). A verbose run reached YouTube and still got `LOGIN_REQUIRED`, with tools and Deno detected. Network reputation is a possible cause, not confirmed.
 - Using account cookies with yt-dlp risks a temporary or permanent account ban. Never commit or share cookies or unreviewed verbose output.
 - `youtube:skip=hls` hides HLS-only formats (e.g. some live streams).
-- YouTube can offer many dubbed audio tracks (and DRC variants). Audio selection must prefer the original track (Milestone 3).
+- YouTube can offer many dubbed audio tracks (and DRC variants). The app relies on yt-dlp's ranking to pick the original (not yet checked on a real download).
+- The size estimate imitates yt-dlp's choice, so it can differ from the real download.
+- The best streams may use codecs (e.g. AV1) that some players can't play. Format choice is a future feature.
+- Different types can produce the same file name; the app then asks to rename or overwrite.
+- Audio only: an existing file is detected only after the audio has been downloaded, so choosing Overwrite downloads it again.
 - Custom names replace `%` and `$` with `_`; folders containing them are rejected.
 - Resume has only had basic testing; the app does not yet show whether a download resumed. Waiting for the connection and a saved queue come in Milestone 4.
 
@@ -231,3 +258,6 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-11-28 | Separate page code per source with shared download logic; "Source" dropdown; staged page |
 | 2026-11-28 | Approved all 12 details; Cancel hides after details load; existing file offers Rename or safe Overwrite |
 | 2026-11-28 | Direct warning also gives VPN advice and notes that without a VPN, System proxy may expose the real IP |
+| 2026-11-28 | Approved the Milestone 3 design (all 7 points) |
+| 2026-11-28 | Audio-only downloads use a staging folder to protect existing files; partial files separated by type and quality |
+| 2026-11-28 | FFmpeg merging is tested with a locally generated stream |

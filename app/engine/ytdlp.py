@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import re
 import shutil
 import subprocess
 import tempfile
@@ -17,6 +18,7 @@ from urllib.parse import urlsplit
 from app.core.filenames import sanitize_filename
 from app.core.models import (
     ConnectionMode,
+    DownloadMode,
     DownloadRequest,
     DownloadResult,
     FormatInfo,
@@ -47,6 +49,7 @@ STAGING_DIR = "finished"
 
 _PROGRESS = "PROGRESS|"
 _FINAL = "FINALPATH|"
+_BLOCKED_MOVE = re.compile(r'out of temporary directory since "(.+)" already exists')
 
 # Called with (command, timeout[, stop]) and (command, on_line, timeout[, stop]).
 Runner = Callable[..., ProcessResult]
@@ -126,10 +129,6 @@ class YtDlpEngine:
             template = "%(title).150B [%(id)s].%(ext)s"
         else:
             template = f"{sanitize_filename(request.name)}.%(ext)s"
-        quality = []
-        if request.max_quality is not None:
-            # Prefer the best quality up to this; else the smallest available.
-            quality = ["--format-sort", f"res:{request.max_quality}"]
         return [
             *self._base_command(request.connection, request.extra_args),
             "--paths", f"home:{home}",
@@ -143,7 +142,7 @@ class YtDlpEngine:
             "--retry-sleep", "exp=1:20",
             "--retry-sleep", "fragment:exp=1:20",
             "--abort-on-unavailable-fragments",  # never save a file with gaps
-            *quality,
+            *_format_args(request),
             "--newline",
             "--progress",
             "--progress-template",
@@ -185,8 +184,9 @@ class YtDlpEngine:
 
         url_command = self.build_download_command(request)
         for attempt in range(1, MAX_ATTEMPTS + 1):
-            log.info("Download attempt %d (%s): %s",
-                     attempt, request.connection.value, request.url)
+            log.info("Download attempt %d (%s, %s, max quality %s): %s",
+                     attempt, request.connection.value, request.mode.value,
+                     request.max_quality, request.url)
             saved_info: Path | None = None
             command = url_command
             try:
@@ -195,8 +195,8 @@ class YtDlpEngine:
                     saved_info = _write_temp_json(info_json)
                     command = [*url_command[:-2], "--load-info-json", str(saved_info)]
                 result = self._download_once(command, on_progress, on_status, stop)
-                if request.overwrite:
-                    result = _replace_existing(request, result)
+                if _is_staged(request):
+                    result = _deliver(request, result)
             except EngineError as exc:
                 if exc.kind not in RETRYABLE or attempt == MAX_ATTEMPTS:
                     raise
@@ -241,12 +241,14 @@ class YtDlpEngine:
         final_path: Path | None = None
         already_existed = False
         staged_path: Path | None = None
+        blocked_move = False
         is_playlist = False
         recent: deque[str] = deque(maxlen=40)  # context for the log on failure
         errors: list[str] = []
 
         def handle(line: str) -> None:
             nonlocal final_path, already_existed, is_playlist, staged_path
+            nonlocal blocked_move
             if line.startswith(_PROGRESS):
                 progress = parse_progress(line)
                 if progress is not None:
@@ -256,6 +258,10 @@ class YtDlpEngine:
                 final_path = Path(line.removeprefix(_FINAL))
                 return
             recent.append(line)
+            blocked = _BLOCKED_MOVE.search(line)
+            if blocked and Path(blocked[1]).parent.name == STAGING_DIR:
+                staged_path = Path(blocked[1])
+                blocked_move = True
             if line.startswith("WARNING:"):
                 log.warning("yt-dlp: %s", line.removeprefix("WARNING:").strip())
             elif line.startswith("ERROR:"):
@@ -266,6 +272,8 @@ class YtDlpEngine:
                 position = line.rsplit(" ", 1)[-1]
                 if position.isdigit():
                     on_status(f"Resuming from {int(position) / 1_048_576:.1f} MiB...")
+            elif line.startswith("[ExtractAudio]"):
+                on_status("Saving the audio...")
             elif line.startswith("[Merger]"):
                 on_status("Combining video and audio...")
             elif line.endswith("has already been downloaded"):
@@ -300,7 +308,7 @@ class YtDlpEngine:
             raise EngineError(ErrorKind.PLAYLIST)
         # While overwriting, a finished file can be waiting in the staging folder
         # (e.g. the old file was open in a player on the previous attempt).
-        if (final_path is None and staged_path is not None
+        if ((final_path is None or blocked_move) and staged_path is not None
                 and staged_path.parent.name == STAGING_DIR):
             final_path = staged_path
         if final_path is None and not already_existed:
@@ -350,15 +358,34 @@ class YtDlpEngine:
         return info
 
 
+def _format_args(request: DownloadRequest) -> list[str]:
+    """Which streams to download. yt-dlp's own ranking puts the original audio
+    language first when the site says which one it is."""
+    if request.mode is DownloadMode.AUDIO_ONLY:
+        # -x keeps the source's audio codec (copying it out of a video if needed).
+        return ["--format", "ba/b", "--extract-audio"]
+    selector = "bv" if request.mode is DownloadMode.VIDEO_ONLY else "bv*+ba/b"
+    args = ["--format", selector]
+    if request.max_quality is not None:
+        # Prefer the best quality up to this; else the smallest available.
+        args += ["--format-sort", f"res:{request.max_quality}"]
+    return args
+
+
 def _normalize(request: DownloadRequest) -> DownloadRequest:
     return replace(request, url=validate_url(request.url),
                    folder=request.folder.expanduser().resolve())
 
 
 def partial_dir(request: DownloadRequest) -> Path:
-    """Each link gets its own folder for partial files, so a download can never
-    resume from another video's data just because the names match."""
-    key = hashlib.sha256(request.url.encode("utf-8")).hexdigest()[:12]
+    """Each link, type and quality gets its own folder for partial files, so a
+    download can never resume from other data just because the names match."""
+    # The type and quality are part of the key: partial video data must never be
+    # continued with audio data, or with another quality's data.
+    quality = (None if request.mode is DownloadMode.AUDIO_ONLY
+               else request.max_quality)
+    identity = f"{request.url}\n{request.mode.name}\n{quality}"
+    key = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
     return request.folder / INCOMPLETE_DIR / key
 
 
@@ -373,30 +400,44 @@ def _write_temp_json(text: str) -> Path:
 def output_folders(request: DownloadRequest) -> tuple[Path, Path]:
     """Where yt-dlp puts the finished file, and where it puts partial files."""
     partial = partial_dir(request)
-    if not request.overwrite:
-        return request.folder, partial
-    # Download next to the old file's folder first, so the old file survives
-    # until the new one is complete.
-    return partial / "overwrite" / STAGING_DIR, partial / "overwrite"
+    if request.overwrite:
+        # Download elsewhere first, so the old file survives until the new one
+        # is complete.
+        return partial / "overwrite" / STAGING_DIR, partial / "overwrite"
+    if request.mode is DownloadMode.AUDIO_ONLY:
+        # yt-dlp must never see the user's files here: with --extract-audio it
+        # takes a same-named video for its download, converts it and deletes it.
+        return partial / STAGING_DIR, partial
+    return request.folder, partial
 
 
-def _replace_existing(
-    request: DownloadRequest, result: DownloadResult
-) -> DownloadResult:
-    """Move a finished staged file over the old one."""
+def _is_staged(request: DownloadRequest) -> bool:
+    return request.overwrite or request.mode is DownloadMode.AUDIO_ONLY
+
+
+def _deliver(request: DownloadRequest, result: DownloadResult) -> DownloadResult:
+    """Move a finished staged file into the download folder. An old file is
+    replaced only if the user chose to overwrite it."""
     staging, _ = output_folders(request)
     if result.path is None or result.path.parent != staging:
         log.error("Finished file was not where expected: %s", result.path)
         raise EngineError(ErrorKind.UNKNOWN, "The new file couldn't be found.")
     target = request.folder / result.path.name
     try:
-        result.path.replace(target)
+        if request.overwrite:
+            result.path.replace(target)
+        elif target.exists():
+            result.path.unlink(missing_ok=True)
+            log.info("A file with this name already exists: %s", target)
+            return DownloadResult(target, already_existed=True)
+        else:
+            result.path.rename(target)
     except OSError as exc:
-        log.exception("Could not replace the existing file")
+        log.exception("Could not move the finished file")
         raise EngineError(
             ErrorKind.FILE_PROBLEM,
-            "The old file couldn't be replaced. Close any program using it, "
-            "then try again.") from exc
+            "The finished file couldn't be moved into your folder. Close any "
+            "program using a file with this name, then try again.") from exc
     return DownloadResult(target)
 
 
@@ -404,7 +445,7 @@ def _remove_empty_dirs(request: DownloadRequest) -> None:
     """Tidy this download's partial-files folders. Non-empty folders are kept."""
     home, temp = output_folders(request)
     partial = partial_dir(request)
-    candidates = [home, temp] if request.overwrite else []
+    candidates = [home, temp] if _is_staged(request) else []
     for folder in (*candidates, partial, partial.parent):
         try:
             folder.rmdir()
@@ -479,4 +520,13 @@ def _parse_format(raw: dict) -> FormatInfo | None:
         has_audio=has_audio,
         size_bytes=raw.get("filesize") or raw.get("filesize_approx"),
         width=raw.get("width"),
+        vcodec=vcodec,
+        acodec=acodec,
+        bitrate=raw.get("tbr"),
+        language_preference=_rank(raw.get("language_preference")),
+        source_quality=_rank(raw.get("quality")),
     )
+
+
+def _rank(value: object) -> float:
+    return value if isinstance(value, (int, float)) else -1

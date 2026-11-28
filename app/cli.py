@@ -11,12 +11,25 @@ import sys
 from pathlib import Path
 
 from app.core.formatting import format_progress
-from app.core.models import ConnectionMode, DownloadRequest, Progress, VideoInfo
+from app.core.models import (
+    ConnectionMode,
+    DownloadMode,
+    DownloadRequest,
+    Progress,
+    VideoInfo,
+)
 from app.engine.errors import EngineError
 from app.engine.ytdlp import YtDlpEngine
 from app.infra.logging_setup import setup_logging
 from app.infra.paths import LOGS_DIR, TOOLS_DIR
 from app.sites.registry import source_for
+
+
+TYPES = {
+    "video": DownloadMode.VIDEO_AUDIO,
+    "audio": DownloadMode.AUDIO_ONLY,
+    "video-only": DownloadMode.VIDEO_ONLY,
+}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,6 +47,9 @@ def main(argv: list[str] | None = None) -> int:
         "--folder", type=Path, default=Path.home() / "Downloads",
         help="where to save (default: your Downloads folder)")
     download.add_argument("--name", help="file name without extension")
+    download.add_argument(
+        "--type", choices=sorted(TYPES), default="video",
+        help="video = with audio; video-only = without audio")
     download.add_argument(
         "--max-quality", type=int, metavar="P",
         help="e.g. 480; default is the best available")
@@ -110,7 +126,8 @@ def run_download(engine: YtDlpEngine, args: argparse.Namespace,
         print(message, flush=True)
 
     request = DownloadRequest(args.url, args.folder, args.name,
-                              args.max_quality, connection, extra_args)
+                              args.max_quality, connection, extra_args,
+                              mode=TYPES[args.type])
     result = engine.download(request, show_progress, show_status)
     if result.already_existed:
         show_status("A file with this name already exists. Nothing was overwritten.")

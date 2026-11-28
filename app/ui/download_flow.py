@@ -21,8 +21,9 @@ from PySide6.QtWidgets import (
 
 from app.core.filenames import sanitize_filename
 from app.core.formatting import describe_video
-from app.core.models import Progress
+from app.core.models import ConnectionMode, Progress
 from app.core.session import DownloadSession, OutcomeKind, Report, State
+from app.engine.errors import ErrorKind
 from app.infra.settings import Settings
 from app.sites.base import Source
 from app.sites.registry import get_source, source_for
@@ -30,6 +31,7 @@ from app.ui.job_runner import JobRunner
 from app.ui.widgets.advanced_settings import AdvancedSettings
 from app.ui.widgets.common import plain_label
 from app.ui.widgets.destination import DestinationForm
+from app.ui.widgets.format_options import FormatOptions
 from app.ui.widgets.link_bar import LinkBar
 from app.ui.widgets.progress_panel import ProgressPanel
 
@@ -87,6 +89,8 @@ class DownloadFlowPage(QWidget):
         self.video_details = plain_label("muted")
         info_layout.addWidget(self.video_title)
         info_layout.addWidget(self.video_details)
+
+        self.format_options = FormatOptions()
 
         self.destination = DestinationForm()
         self.destination.folder.setText(str(self._settings.download_folder))
@@ -154,6 +158,8 @@ class DownloadFlowPage(QWidget):
         self.link_bar.cancel_fetch.setVisible(fetching)
 
         self.video_info.setVisible(stage is not Stage.LINK)
+        self.format_options.setVisible(stage is not Stage.LINK)
+        self.format_options.set_choosable(stage is Stage.OPTIONS)
         self.destination.setVisible(stage is not Stage.LINK)
         for widget in (self.destination.name, self.destination.browse):
             widget.setEnabled(stage is Stage.OPTIONS)
@@ -266,7 +272,8 @@ class DownloadFlowPage(QWidget):
         job = self._session.begin_download(
             Path(self.destination.folder.text()), typed or None,
             self._runner.progress.emit, self._runner.status.emit,
-            overwrite=overwrite)
+            overwrite=overwrite, mode=self.format_options.mode(),
+            max_quality=self.format_options.max_quality())
         self.progress.reset()
         self._run_download(job, self.tr("Starting download..."))
 
@@ -330,7 +337,7 @@ class DownloadFlowPage(QWidget):
     def _on_status(self, message: str) -> None:
         if self._session.state is State.DOWNLOADING and not self._pausing:
             self.status.setText(message)
-            if message.startswith("Combining"):
+            if message.startswith(("Combining", "Saving")):
                 self.progress.set_busy()
 
     @Slot(object)
@@ -354,6 +361,7 @@ class DownloadFlowPage(QWidget):
             info = self._session.info
             self.video_title.setText(info.title)
             self.video_details.setText(describe_video(info))
+            self.format_options.load(info)
             self.destination.name.setText(sanitize_filename(info.title))
             self.status.setText("")
         elif report.cancelled:
@@ -400,6 +408,13 @@ class DownloadFlowPage(QWidget):
 
     def _show_error(self, error) -> None:
         message = f"{error.user_message}  [{error.kind.name}]"
+        # The connection box is locked while work runs, so this is the one used.
+        if (error.kind in (ErrorKind.SIGN_IN_REQUIRED, ErrorKind.NETWORK)
+                and self.advanced.mode() is ConnectionMode.SYSTEM_PROXY):
+            message += "\n" + self.tr(
+                "If a VPN is on, turning it off may help. Without it, System proxy "
+                "may show your own IP address, so turn it off only if that is "
+                "safe for you.")
         if error.kind.name == "FILE_PROBLEM" and error.detail:
             message += "\n" + error.detail
         if self._session.state is State.PAUSED:

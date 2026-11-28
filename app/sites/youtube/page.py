@@ -20,6 +20,7 @@ class YouTubePage(DownloadFlowPage):
         layout.addWidget(self.advanced)
         layout.addWidget(self.notice)
         layout.addWidget(self.video_info)
+        layout.addWidget(self.format_options)
         layout.addWidget(self.destination)
         layout.addWidget(self.action_row)
         layout.addWidget(self.progress)
