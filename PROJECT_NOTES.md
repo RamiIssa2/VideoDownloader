@@ -29,6 +29,8 @@ This file is the shared record for the project. Update it after each milestone o
 - [ ] English interface
 - [ ] Dark theme by default, changeable in Settings (Dark, Light; "Follow Windows" suggested as a third option)
 
+- [ ] As few requests to YouTube as practical (expected use: 1-2 downloads a day; single videos, rarely a playlist)
+
 ### Future
 - [ ] More sidebar options (the layout must allow for this from the start)
 - [ ] Detect the website and show its icon next to the link field
@@ -85,6 +87,7 @@ Rules:
 - Each sidebar item is its own page.
 
 ## 5. Design notes
+- **Requests:** One yt-dlp run per user action (it makes several web requests). No background polling or automatic checks. No automatic retry after bot-check or rate-limit errors. Never switch connection mode automatically. Limit network retries; reuse details already read where safe; leave yt-dlp's cache on. Add pauses between playlist items.
 - **Resume:** Keep partial files and use yt-dlp's continue and retry options. The app also needs its own waiting and retry logic, plus a saved queue. On retry, run again from the original page link, with the same folder, name and format, because media links can expire. Resuming depends on server and format support, so test it, especially for live streams.
 - **Cancel or pause:** Stop the whole process tree, including FFmpeg. Pause keeps partial files.
 - **Filenames:** Remove characters Windows doesn't allow, handle reserved names and long paths, and don't silently overwrite files.
@@ -119,14 +122,34 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - [x] Python 3.14 `.venv`, external tools and `git init` verified
 - [x] Starter skeleton and empty window code provided (runs with no errors, shows dark on this PC)
 - [x] Milestone 0 complete: PySide6 installed, window opens, first commit
-- [x] Cleanup committed (`e4e17c1`) and project pushed to GitHub
+- [x] Cleanup committed and project pushed to GitHub
+- [x] GitHub history cleaned (reported done; earlier commit IDs no longer apply)
+- [x] Milestone 1, step 1 verified on my PC
+  - [x] 26 tests pass (Python 3.14.10, pytest 9.2.0)
+  - [x] Invalid link is reported and logged
+  - [x] `info` reads a Wikimedia Commons video (first try timed out and was reported as NETWORK; second worked)
+  - [ ] YouTube through the app: not working yet. Back-to-back `-F` runs: direct (`--proxy=`) listed formats up to 1080p; system proxy hit the bot check. Download not yet tested
+- [ ] Connection option (`--direct`), fewer requests, vertical quality fix: code provided, not yet verified on my PC
+- [ ] Milestone 1, step 2: download one video with progress
 
-Current code: `app/main.py`, `app/ui/main_window.py`, package `__init__.py` files, `requirements.txt`. Run with `python -m app.main` from the project root.
+Code: `app/main.py` and `app/ui/` (empty window); `app/infra/` (paths, redacting rotating logs); `app/core/models.py`; `app/engine/` (errors, process runner, yt-dlp wrapper); `app/cli.py`; `tests/`.
+
+Commands (from the project root, using `.\.venv\Scripts\python.exe`):
+- App: `-m app.main`
+- Video details: `-m app.cli info "<link>"` (add `--direct` to skip the system proxy)
+- Tests: `-m pytest` (install with `-m pip install -r requirements-dev.txt`; pytest 9.2.0)
+
+Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt` = that file plus development tools.
+
+Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Replace the GitHub repository with a clean single-commit history (verify with `git log --oneline`).
-2. Open a GitHub Support ticket to enable private repositories (does not block development).
-3. Start Milestone 1: engine and logging (add pytest).
+1. Extract `connection-option.zip`, run tests (expect 34 passed).
+2. One `info --direct` test on YouTube (only if safe), and one `info` on Wikimedia.
+3. Commit and push.
+4. Step 2: download one video (test downloads with a video licensed for reuse).
+
+Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent). Commit of Milestone 1 step 1 not yet confirmed.
 
 ## 9. Open questions
 - Arabic may be added later (undecided). For now, keep UI text translatable (Qt `tr()`) and use layouts that can mirror for right-to-left. No Arabic work yet.
@@ -143,6 +166,14 @@ Current code: `app/main.py`, `app/ui/main_window.py`, package `__init__.py` file
 - The window's dark look on this PC is not the app's own theme; the dark theme and theme setting are still to be built.
 
 Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matched same-named folders inside `app`; they are now limited to the project root.
+- Log redaction is a safety net: review logs before sharing (e.g. other sites may put tokens in URL paths).
+- Error categories rely on yt-dlp's message wording, which can change.
+- A link to both a video and a playlist currently reads only the video; the choice prompt comes in Milestone 5.
+- YouTube bot check (2026-11-27). A verbose run reached YouTube and still got `LOGIN_REQUIRED`, with tools and Deno detected. Network reputation is a possible cause, not confirmed.
+- Using account cookies with yt-dlp risks a temporary or permanent account ban. Never commit or share cookies or unreviewed verbose output.
+- Vertical quality label bug (1080x1920 shown as 1920p): fix provided, awaiting verification.
+- `youtube:skip=hls` hides HLS-only formats (e.g. some live streams).
+- YouTube can offer many dubbed audio tracks (and DRC variants). Audio selection must prefer the original track (Milestone 3).
 
 ## 12. Decision log
 | Date | Decision |
@@ -154,3 +185,9 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-11-27 | Milestone 0 done; back up to a private GitHub repository; switch to PySide6-Essentials |
 | 2026-11-27 | Repository is public for now (private could not be selected); personal details trimmed from notes |
 | 2026-11-27 | Chose to clean repository history before adding more code |
+| 2026-11-27 | Engine uses `--ignore-config` and only the bundled Deno; logs stay in `logs\` during development |
+| 2026-11-27 | Never use the main Google account for cookies; always pass an explicit Firefox profile path |
+| 2026-11-27 | No browser or account cookies (account risk not accepted); YouTube is currently blocked, so continue development with another permitted source |
+| 2026-11-28 | yt-dlp follows the Windows system proxy by default; a direct run read a YouTube title. Engine change not yet made |
+| 2026-11-28 | Alternatives reviewed (browser traffic capture, screen recording, third-party site as middleman); recommendation: stay with yt-dlp. Awaiting my decision |
+| 2026-11-28 | Stay with yt-dlp; add opt-in direct connection (system proxy stays default); minimize requests |

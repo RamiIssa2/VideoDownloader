@@ -1,0 +1,57 @@
+"""Turn yt-dlp's error text into a category and a readable message."""
+
+from enum import Enum
+
+
+class ErrorKind(Enum):
+    INVALID_URL = "The link isn't a valid web address."
+    UNSUPPORTED_SITE = "This website or link isn't supported."
+    NETWORK = "Network problem. Check your connection and try again."
+    TIMEOUT = "The request took too long and was stopped."
+    RATE_LIMITED = "The website is limiting requests. Wait a while and try again."
+    SIGN_IN_REQUIRED = "The website requires signing in or a verification check."
+    UNAVAILABLE = "This video isn't available."
+    DRM = "This content is copy-protected (DRM) and can't be downloaded."
+    PLAYLIST = "This is a playlist link. Playlists aren't supported yet."
+    TOOL_MISSING = "A required tool is missing from the tools folder."
+    TOOL_PROBLEM = "A download tool failed to run correctly."
+    UNKNOWN = "Something went wrong. See the log for details."
+
+
+class EngineError(Exception):
+    """An expected failure, with a category the UI can act on."""
+
+    def __init__(self, kind: ErrorKind, detail: str = "") -> None:
+        super().__init__(detail or kind.value)
+        self.kind = kind
+        self.detail = detail
+
+    @property
+    def user_message(self) -> str:
+        return self.kind.value
+
+
+# Checked in order: specific causes come before general network wording.
+# These match human-readable text, which can change between yt-dlp versions.
+_PATTERNS: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
+    (ErrorKind.DRM, ("drm protect", "drm-protect")),
+    (ErrorKind.UNSUPPORTED_SITE, ("unsupported url",)),
+    (ErrorKind.RATE_LIMITED, ("http error 429", "too many requests", "rate-limit")),
+    (ErrorKind.SIGN_IN_REQUIRED, ("sign in to", "login required", "private video",
+                                  "members-only", "confirm your age")),
+    (ErrorKind.UNAVAILABLE, ("video unavailable", "has been removed",
+                             "not available", "http error 404")),
+    (ErrorKind.NETWORK, ("getaddrinfo failed", "failed to resolve", "timed out",
+                         "connection reset", "connection refused",
+                         "connection aborted", "network is unreachable",
+                         "transporterror", "unable to connect",
+                         "remote end closed connection", "ssl:")),
+)
+
+
+def classify(error_text: str) -> ErrorKind:
+    lowered = error_text.lower()
+    for kind, needles in _PATTERNS:
+        if any(needle in lowered for needle in needles):
+            return kind
+    return ErrorKind.UNKNOWN
