@@ -138,7 +138,9 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
   - [x] Finished despite Wi-Fi off for a few seconds (long outage not tested)
   - [ ] Not yet tested with real downloads: separate video and audio merged by FFmpeg
 - [x] Milestone 2 complete: window with sidebar (committed and pushed)
-- [ ] Sources and staged pages: code provided; real window not yet verified
+- [x] Sources and staged pages: 97 tests and window tests 1-10 pass (including safe overwrite); committed and pushed
+  - [ ] Longer Direct warning (VPN advice): code provided
+  - [x] YouTube Get details has worked with both connection options in testing (download not tested)
   - [x] 75 tests and window tests 1-7 pass on my PC; YouTube Get details works with Direct (no YouTube download)
   - [x] Spacing between fields and buttons: approved
   - [ ] Check the log to confirm fetched details were reused without "The info failed to download"
@@ -156,12 +158,18 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Delete `app/ui/download_page.py`, extract `sources-update.zip`, run tests (expect 97 passed).
-2. Test the new window.
-3. Commit and push.
-4. Milestone 3: quality choice and download types (includes testing FFmpeg merging).
+1. Apply `vpn-warning.zip`, check the warning, commit and push.
+2. Agree on the Milestone 3 design, then build it (includes testing FFmpeg merging).
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
+
+## Milestone 3 proposal (awaiting approval)
+- Stage 2 gets "Download type" (video with audio, audio only, video without audio) and "Quality"
+- Quality lists what the video offers; hidden for audio only
+- Default: video with audio, best quality up to 1080p
+- Audio: prefer the original language track
+- No format conversion yet; keep what the source provides (format choice stays a future feature)
+- Show estimated size where available, and a combined total for separate video and audio
 
 ## Source and page design (approved)
 - "Source" dropdown at the top of Download: Video link, YouTube; more later (e.g. courses, series)
@@ -222,3 +230,4 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-11-28 | Future: opt-in automatic Direct for YouTube. The Cancel question does not pause the download (current behavior) |
 | 2026-11-28 | Separate page code per source with shared download logic; "Source" dropdown; staged page |
 | 2026-11-28 | Approved all 12 details; Cancel hides after details load; existing file offers Rename or safe Overwrite |
+| 2026-11-28 | Direct warning also gives VPN advice and notes that without a VPN, System proxy may expose the real IP |

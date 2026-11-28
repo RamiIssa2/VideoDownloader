@@ -39,7 +39,10 @@ class AdvancedSettings(QWidget):
         self.warning = plain_label("warning")
         self.warning.setText(self.tr(
             "Direct skips the system proxy. Websites and your internet provider "
-            "may see your own IP address. Use it only if that is safe for you."))
+            "may see your own IP address. Use it only if that is safe for you."
+            "\n\nIf System proxy doesn't work, check whether a VPN is on; turning "
+            "it off may help. Without it, even System proxy may show your own IP "
+            "address, so turn it off only if that is safe for you."))
         self.form.addRow(self.warning)
         layout.addWidget(self._body)
 
