@@ -16,6 +16,7 @@ from app.engine.errors import EngineError
 from app.engine.ytdlp import YtDlpEngine
 from app.infra.logging_setup import setup_logging
 from app.infra.paths import LOGS_DIR, TOOLS_DIR
+from app.sites.registry import source_for
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -49,11 +50,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.direct:
         print("Note: sites and your internet provider may see your own IP address.")
     engine = YtDlpEngine(TOOLS_DIR)
+    source = source_for(args.url)
+    extra_args = source.ytdlp_args if source else ()
     try:
         if args.command == "info":
-            print_info(engine.get_video_info(args.url, connection))
+            print_info(engine.get_video_info(
+                args.url, connection, extra_args=extra_args))
         else:
-            run_download(engine, args, connection)
+            run_download(engine, args, connection, extra_args)
     except KeyboardInterrupt:
         logging.getLogger("app.cli").info("Stopped by the user")
         print("\nStopped. Partial files are kept; run the same command to try resuming.")
@@ -89,7 +93,7 @@ def print_info(info: VideoInfo) -> None:
 
 
 def run_download(engine: YtDlpEngine, args: argparse.Namespace,
-                 connection: ConnectionMode) -> None:
+                 connection: ConnectionMode, extra_args: tuple[str, ...]) -> None:
     line_open = False
 
     def show_progress(progress: Progress) -> None:
@@ -106,7 +110,7 @@ def run_download(engine: YtDlpEngine, args: argparse.Namespace,
         print(message, flush=True)
 
     request = DownloadRequest(args.url, args.folder, args.name,
-                              args.max_quality, connection)
+                              args.max_quality, connection, extra_args)
     result = engine.download(request, show_progress, show_status)
     if result.already_existed:
         show_status("A file with this name already exists. Nothing was overwritten.")

@@ -137,12 +137,13 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
   - [x] Stopped twice with Ctrl+C and finished on the third run (confirmed: it continued, not restarted)
   - [x] Finished despite Wi-Fi off for a few seconds (long outage not tested)
   - [ ] Not yet tested with real downloads: separate video and audio merged by FFmpeg
-- [ ] Milestone 2: window with sidebar
+- [x] Milestone 2 complete: window with sidebar (committed and pushed)
+- [ ] Sources and staged pages: code provided; real window not yet verified
   - [x] 75 tests and window tests 1-7 pass on my PC; YouTube Get details works with Direct (no YouTube download)
-  - [ ] Spacing between fields and buttons: fix provided
+  - [x] Spacing between fields and buttons: approved
   - [ ] Check the log to confirm fetched details were reused without "The info failed to download"
 
-Code: `app/main.py`; `app/ui/` (window, pages, theme, job runner); `app/core/` (models, session, file names, formatting); `app/engine/` (errors, process runner, yt-dlp wrapper); `app/infra/` (paths, settings, logs); `app/cli.py`; `tests/`.
+Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
 Commands (from the project root, using `.\.venv\Scripts\python.exe`):
 - App: `-m app.main`
@@ -155,12 +156,26 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Apply `spacing-fix.zip`, check the window and the log.
-2. Commit and push to finish Milestone 2.
-3. Milestone 3: quality choice and download types (includes testing FFmpeg merging).
-4. With the Settings page (Milestone 6, or earlier if I ask): automatic Direct for YouTube.
+1. Delete `app/ui/download_page.py`, extract `sources-update.zip`, run tests (expect 97 passed).
+2. Test the new window.
+3. Commit and push.
+4. Milestone 3: quality choice and download types (includes testing FFmpeg merging).
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
+
+## Source and page design (approved)
+- "Source" dropdown at the top of Download: Video link, YouTube; more later (e.g. courses, series)
+- Each source: `rules.py` (links and yt-dlp options, no UI) and its own `page.py` (layout and options). Register in `registry.py` and `pages.py`
+- Shared: engine, session, `ui/download_flow.py` (stages, Pause/Resume, Cancel, dialogs) and `ui/widgets/`. A page may use its own widget instead
+- Wrong source (on Get details or Enter): ask to switch; after No, show a floating tip pointing to the dropdown. No website requests. Works both ways. Yes moves the link but doesn't fetch
+- "Remember Direct for YouTube": off by default, with warning; applied and announced when YouTube is selected; can be changed per download
+- Stage 1: link, Get details, Advanced settings; Cancel only while getting details
+- Stage 2: video details, folder, prefilled name, Download (Milestone 3 adds quality and type)
+- Stage 3: Pause/Resume, Cancel, bar, percent, size/total (`~` = estimate), speed, ETA; fields and dropdown locked
+- After success: saved path and "New download". After Cancel: stage 2
+- Existing file: Rename or Overwrite. Overwrite downloads to a staging folder and replaces the old file only after success (no `--force-overwrites`)
+- Each source keeps its own contents; last used source is remembered
+- YouTube-only option `youtube:skip=hls` lives in the YouTube source
 
 ## 9. Open questions
 - Arabic may be added later (undecided). For now, keep UI text translatable (Qt `tr()`) and use layouts that can mirror for right-to-left. No Arabic work yet.
@@ -205,3 +220,5 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-11-28 | Stay with yt-dlp; add opt-in direct connection (system proxy stays default); minimize requests |
 | 2026-11-28 | Milestone 2 layout: collapsible advanced settings, Stop/Resume toggle, Cancel, prefilled file name |
 | 2026-11-28 | Future: opt-in automatic Direct for YouTube. The Cancel question does not pause the download (current behavior) |
+| 2026-11-28 | Separate page code per source with shared download logic; "Source" dropdown; staged page |
+| 2026-11-28 | Approved all 12 details; Cancel hides after details load; existing file offers Rename or safe Overwrite |

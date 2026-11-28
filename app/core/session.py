@@ -67,9 +67,13 @@ Job = Callable[[], Outcome]
 
 class DownloadSession:
     def __init__(
-        self, engine: YtDlpEngine, clock: Callable[[], float] = time.monotonic
+        self,
+        engine: YtDlpEngine,
+        clock: Callable[[], float] = time.monotonic,
+        extra_args: tuple[str, ...] = (),
     ) -> None:
         self._engine = engine
+        self._extra_args = extra_args
         self._clock = clock
         self._stop = threading.Event()
         self._cancel_requested = False
@@ -108,7 +112,8 @@ class DownloadSession:
         self._fetch_details = (url.strip(), connection)
         job = self._new_job(lambda: Outcome(
             OutcomeKind.FETCHED,
-            info=self._engine.get_video_info(url, connection, stop=stop)))
+            info=self._engine.get_video_info(
+                url, connection, stop=stop, extra_args=self._extra_args)))
         stop = self._stop
         self.state = State.FETCHING
         return job
@@ -125,11 +130,14 @@ class DownloadSession:
         name: str | None,
         on_progress: Callable[[Progress], None],
         on_status: Callable[[str], None],
+        overwrite: bool = False,
     ) -> Job:
         self._require(State.READY)
         url, connection = self._fetch_details
         self.request = DownloadRequest(url, folder, name or None,
-                                       connection=connection)
+                                       connection=connection,
+                                       extra_args=self._extra_args,
+                                       overwrite=overwrite)
         fresh = self._clock() - self._fetched_at < INFO_MAX_AGE_SECONDS
         info_json = self.info.raw_json if fresh else None
         return self._download_job(info_json, on_progress, on_status)

@@ -9,11 +9,21 @@ def format_duration(seconds: float) -> str:
     return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
 
 
+def format_size(size: int) -> str:
+    if size >= 1_073_741_824:
+        return f"{size / 1_073_741_824:.2f} GiB"
+    return f"{size / 1_048_576:.1f} MiB"
+
+
 def format_progress(progress: Progress, separator: str = "  ") -> str:
     percent = progress.percent
     parts = ["?%" if percent is None else f"{percent:.1f}%"]
     if progress.downloaded_bytes is not None:
-        parts.append(f"{progress.downloaded_bytes / 1_048_576:.1f} MiB")
+        size = format_size(progress.downloaded_bytes)
+        if progress.total_bytes:
+            mark = "~" if progress.total_is_estimate else ""
+            size += f" / {mark}{format_size(progress.total_bytes)}"
+        parts.append(size)
     if progress.speed:
         parts.append(f"{progress.speed / 1024:.0f} KiB/s")
     if progress.eta_seconds is not None:

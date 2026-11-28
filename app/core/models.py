@@ -61,6 +61,8 @@ class DownloadRequest:
     name: str | None = None          # without extension; None = use the title
     max_quality: int | None = None   # e.g. 720; None = best available
     connection: ConnectionMode = ConnectionMode.SYSTEM_PROXY
+    extra_args: tuple[str, ...] = () # source-specific yt-dlp options
+    overwrite: bool = False          # replace an existing file, once complete
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,7 @@ class Progress:
     total_bytes: int | None          # may be an estimate
     speed: float | None              # bytes per second
     eta_seconds: int | None
+    total_is_estimate: bool = False
 
     @property
     def percent(self) -> float | None:

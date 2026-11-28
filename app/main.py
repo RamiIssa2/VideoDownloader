@@ -5,7 +5,6 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
-from app.core.session import DownloadSession
 from app.engine.ytdlp import YtDlpEngine
 from app.infra.logging_setup import setup_logging
 from app.infra.paths import LOGS_DIR, TOOLS_DIR
@@ -29,8 +28,7 @@ def main() -> int:
     app.setApplicationName("Video Downloader")
     apply_theme(app)
 
-    session = DownloadSession(YtDlpEngine(TOOLS_DIR))
-    window = MainWindow(session, Settings(default_settings_file()))
+    window = MainWindow(YtDlpEngine(TOOLS_DIR), Settings(default_settings_file()))
     window.show()
 
     return app.exec()

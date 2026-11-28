@@ -37,6 +37,8 @@ QPushButton#primary:hover {{ background: {accent_hover}; }}
 QPushButton#primary:disabled {{ background: {button}; border-color: {border};
     color: {muted}; }}
 QToolButton {{ border: none; padding: 4px 0; }}
+QLabel#tip {{ background: {accent}; color: white; border-radius: 6px;
+    padding: 8px 12px; }}
 QProgressBar {{ background: {field}; border: none; border-radius: 5px;
     min-height: 10px; max-height: 10px; }}
 QProgressBar::chunk {{ background: {accent}; border-radius: 5px; }}

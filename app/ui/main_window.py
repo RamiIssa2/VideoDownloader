@@ -12,14 +12,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.session import DownloadSession
+from app.engine.ytdlp import YtDlpEngine
 from app.infra.settings import Settings
-from app.ui.download_page import DownloadPage
+from app.ui.download_area import DownloadArea
 from app.ui.settings_page import SettingsPage
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, session: DownloadSession, settings: Settings) -> None:
+    def __init__(self, engine: YtDlpEngine, settings: Settings) -> None:
         super().__init__()
         self.setWindowTitle(self.tr("Video Downloader"))
         self.setMinimumSize(800, 560)
@@ -39,8 +39,8 @@ class MainWindow(QMainWindow):
         self._pages = QStackedWidget()
         self._buttons = QButtonGroup(self)
 
-        self._download_page = DownloadPage(session, settings)
-        self._add_page(self.tr("Download"), self._download_page, self._top)
+        self._download_area = DownloadArea(engine, settings)
+        self._add_page(self.tr("Download"), self._download_area, self._top)
         self._add_page(self.tr("Settings"), SettingsPage(), self._bottom)
         self._buttons.buttons()[0].setChecked(True)
 
@@ -61,7 +61,7 @@ class MainWindow(QMainWindow):
         area.addWidget(button)
 
     def closeEvent(self, event) -> None:
-        if self._download_page.is_downloading():
+        if self._download_area.is_downloading():
             answer = QMessageBox.question(
                 self, self.tr("Download in progress"),
                 self.tr("Stop the download and close? Partial files will be kept."),
@@ -70,5 +70,5 @@ class MainWindow(QMainWindow):
             if answer != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
-        self._download_page.shutdown()
+        self._download_area.shutdown()
         event.accept()

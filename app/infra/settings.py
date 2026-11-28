@@ -28,6 +28,16 @@ class Settings:
             return {}
         return data if isinstance(data, dict) else {}
 
+    def _write(self, key: str, value: object) -> None:
+        data = {**self._read(), key: value}
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self._path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            temporary.replace(self._path)  # never leaves a half-written file
+        except OSError:
+            log.warning("Settings couldn't be saved", exc_info=True)
+
     @property
     def download_folder(self) -> Path:
         value = self._read().get("download_folder")
@@ -37,11 +47,22 @@ class Settings:
 
     @download_folder.setter
     def download_folder(self, folder: Path) -> None:
-        data = {**self._read(), "download_folder": str(folder)}
-        try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            temporary = self._path.with_suffix(".tmp")
-            temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
-            temporary.replace(self._path)  # never leaves a half-written file
-        except OSError:
-            log.warning("Settings couldn't be saved", exc_info=True)
+        self._write("download_folder", str(folder))
+
+    @property
+    def last_source(self) -> str:
+        value = self._read().get("last_source")
+        return value if isinstance(value, str) else ""
+
+    @last_source.setter
+    def last_source(self, source_id: str) -> None:
+        self._write("last_source", source_id)
+
+    @property
+    def youtube_remember_direct(self) -> bool:
+        # Only an explicit true turns it on.
+        return self._read().get("youtube_remember_direct") is True
+
+    @youtube_remember_direct.setter
+    def youtube_remember_direct(self, remember: bool) -> None:
+        self._write("youtube_remember_direct", bool(remember))

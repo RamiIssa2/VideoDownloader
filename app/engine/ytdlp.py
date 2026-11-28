@@ -43,6 +43,7 @@ MAX_ATTEMPTS = 2
 RETRY_DELAY_SECONDS = 10
 RETRYABLE = (ErrorKind.NETWORK, ErrorKind.TIMEOUT)
 INCOMPLETE_DIR = ".incomplete"
+STAGING_DIR = "finished"
 
 _PROGRESS = "PROGRESS|"
 _FINAL = "FINALPATH|"
@@ -82,7 +83,9 @@ class YtDlpEngine:
         if missing:
             raise EngineError(ErrorKind.TOOL_MISSING, ", ".join(missing))
 
-    def _base_command(self, connection: ConnectionMode) -> list[str]:
+    def _base_command(
+        self, connection: ConnectionMode, extra_args: tuple[str, ...] = ()
+    ) -> list[str]:
         tools = self._tools_dir
         # "--proxy=" (empty value) means a direct connection.
         proxy = ["--proxy="] if connection is ConnectionMode.DIRECT else []
@@ -96,27 +99,28 @@ class YtDlpEngine:
             "--color", "never",
             "--socket-timeout", "30",
             *proxy,
-            # Fewer requests: retry known extraction errors once (default is 3)
-            # and don't fetch YouTube's extra HLS stream lists. Trade-off: formats
-            # offered only through HLS (e.g. some live streams) won't be listed.
+            # Fewer requests: retry known extraction errors once (default is 3).
             "--extractor-retries", "1",
-            "--extractor-args", "youtube:skip=hls",
+            *extra_args,             # options that belong to one source
             "--no-playlist",         # video+playlist link: take the video
             "--flat-playlist",       # pure playlist link: don't process its videos
         ]
 
     def build_info_command(
-        self, url: str, connection: ConnectionMode = ConnectionMode.SYSTEM_PROXY
+        self,
+        url: str,
+        connection: ConnectionMode = ConnectionMode.SYSTEM_PROXY,
+        extra_args: tuple[str, ...] = (),
     ) -> list[str]:
         return [
-            *self._base_command(connection),
+            *self._base_command(connection, extra_args),
             "--dump-single-json",
             "--",                    # the URL can never be read as an option
             url,
         ]
 
     def build_download_command(self, request: DownloadRequest) -> list[str]:
-        folder = request.folder
+        home, temp = output_folders(request)
         if request.name is None:
             # The id keeps different videos with the same title apart.
             template = "%(title).150B [%(id)s].%(ext)s"
@@ -127,9 +131,9 @@ class YtDlpEngine:
             # Prefer the best quality up to this; else the smallest available.
             quality = ["--format-sort", f"res:{request.max_quality}"]
         return [
-            *self._base_command(request.connection),
-            "--paths", f"home:{folder}",
-            "--paths", f"temp:{partial_dir(request)}",
+            *self._base_command(request.connection, request.extra_args),
+            "--paths", f"home:{home}",
+            "--paths", f"temp:{temp}",
             "--output", template,
             "--windows-filenames",
             "--no-overwrites",
@@ -191,6 +195,8 @@ class YtDlpEngine:
                     saved_info = _write_temp_json(info_json)
                     command = [*url_command[:-2], "--load-info-json", str(saved_info)]
                 result = self._download_once(command, on_progress, on_status, stop)
+                if request.overwrite:
+                    result = _replace_existing(request, result)
             except EngineError as exc:
                 if exc.kind not in RETRYABLE or attempt == MAX_ATTEMPTS:
                     raise
@@ -202,7 +208,7 @@ class YtDlpEngine:
                 elif stop.wait(RETRY_DELAY_SECONDS):
                     raise ProcessStopped from None
             else:
-                _remove_empty_dirs(url_command)
+                _remove_empty_dirs(request)
                 return result
             finally:
                 if saved_info is not None:
@@ -234,12 +240,13 @@ class YtDlpEngine:
     ) -> DownloadResult:
         final_path: Path | None = None
         already_existed = False
+        staged_path: Path | None = None
         is_playlist = False
         recent: deque[str] = deque(maxlen=40)  # context for the log on failure
         errors: list[str] = []
 
         def handle(line: str) -> None:
-            nonlocal final_path, already_existed, is_playlist
+            nonlocal final_path, already_existed, is_playlist, staged_path
             if line.startswith(_PROGRESS):
                 progress = parse_progress(line)
                 if progress is not None:
@@ -261,10 +268,14 @@ class YtDlpEngine:
                     on_status(f"Resuming from {int(position) / 1_048_576:.1f} MiB...")
             elif line.startswith("[Merger]"):
                 on_status("Combining video and audio...")
-            elif (line.endswith("has already been downloaded")
-                    # A finished partial stream (e.g. after a retry) doesn't count.
-                    and INCOMPLETE_DIR not in line):
-                already_existed = True
+            elif line.endswith("has already been downloaded"):
+                # A finished partial stream (e.g. after a retry) doesn't count.
+                if INCOMPLETE_DIR not in line:
+                    already_existed = True
+                else:
+                    text = line.removeprefix("[download] ")
+                    staged_path = Path(
+                        text.removesuffix(" has already been downloaded"))
             elif line.startswith("[download] Downloading playlist:"):
                 is_playlist = True
 
@@ -287,6 +298,11 @@ class YtDlpEngine:
         if is_playlist:
             log.warning("Playlist link given; not supported yet")
             raise EngineError(ErrorKind.PLAYLIST)
+        # While overwriting, a finished file can be waiting in the staging folder
+        # (e.g. the old file was open in a player on the previous attempt).
+        if (final_path is None and staged_path is not None
+                and staged_path.parent.name == STAGING_DIR):
+            final_path = staged_path
         if final_path is None and not already_existed:
             log.error("yt-dlp finished without reporting a file:\n%s", output)
             raise EngineError(ErrorKind.UNKNOWN, "No file was reported.")
@@ -299,6 +315,7 @@ class YtDlpEngine:
         url: str,
         connection: ConnectionMode = ConnectionMode.SYSTEM_PROXY,
         stop: threading.Event | None = None,
+        extra_args: tuple[str, ...] = (),
     ) -> VideoInfo:
         """Read a video's details without downloading it. Raises EngineError."""
         url = validate_url(url)
@@ -306,7 +323,7 @@ class YtDlpEngine:
         log.info("Reading video details (%s): %s", connection.value, url)
 
         try:
-            command = self.build_info_command(url, connection)
+            command = self.build_info_command(url, connection, extra_args)
             extra = () if stop is None else (stop,)
             result = self._runner(command, INFO_TIMEOUT_SECONDS, *extra)
         except subprocess.TimeoutExpired:
@@ -353,10 +370,42 @@ def _write_temp_json(text: str) -> Path:
     return Path(file.name)
 
 
-def _remove_empty_dirs(command: list[str]) -> None:
-    """Tidy this download's partial-files folder. Non-empty folders are kept."""
-    temp = next(Path(a.removeprefix("temp:")) for a in command if a.startswith("temp:"))
-    for folder in (temp, temp.parent):
+def output_folders(request: DownloadRequest) -> tuple[Path, Path]:
+    """Where yt-dlp puts the finished file, and where it puts partial files."""
+    partial = partial_dir(request)
+    if not request.overwrite:
+        return request.folder, partial
+    # Download next to the old file's folder first, so the old file survives
+    # until the new one is complete.
+    return partial / "overwrite" / STAGING_DIR, partial / "overwrite"
+
+
+def _replace_existing(
+    request: DownloadRequest, result: DownloadResult
+) -> DownloadResult:
+    """Move a finished staged file over the old one."""
+    staging, _ = output_folders(request)
+    if result.path is None or result.path.parent != staging:
+        log.error("Finished file was not where expected: %s", result.path)
+        raise EngineError(ErrorKind.UNKNOWN, "The new file couldn't be found.")
+    target = request.folder / result.path.name
+    try:
+        result.path.replace(target)
+    except OSError as exc:
+        log.exception("Could not replace the existing file")
+        raise EngineError(
+            ErrorKind.FILE_PROBLEM,
+            "The old file couldn't be replaced. Close any program using it, "
+            "then try again.") from exc
+    return DownloadResult(target)
+
+
+def _remove_empty_dirs(request: DownloadRequest) -> None:
+    """Tidy this download's partial-files folders. Non-empty folders are kept."""
+    home, temp = output_folders(request)
+    partial = partial_dir(request)
+    candidates = [home, temp] if request.overwrite else []
+    for folder in (*candidates, partial, partial.parent):
         try:
             folder.rmdir()
         except OSError:
@@ -375,12 +424,14 @@ def parse_progress(line: str) -> Progress | None:
             return None
 
     downloaded, total, estimate, speed, eta = map(number, parts)
+    is_estimate = not total and bool(estimate)
     total = total or estimate
     return Progress(
         downloaded_bytes=None if downloaded is None else int(downloaded),
         total_bytes=None if not total else int(total),
         speed=speed,
         eta_seconds=None if eta is None else int(eta),
+        total_is_estimate=is_estimate,
     )
 
 
