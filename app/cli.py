@@ -10,6 +10,7 @@ import logging
 import sys
 from pathlib import Path
 
+from app.core.formatting import format_progress
 from app.core.models import ConnectionMode, DownloadRequest, Progress, VideoInfo
 from app.engine.errors import EngineError
 from app.engine.ytdlp import YtDlpEngine
@@ -85,19 +86,6 @@ def print_info(info: VideoInfo) -> None:
     print(f"Qualities: {qualities or 'none reported'}")
     print(f"Audio:     {'yes' if info.has_audio else 'none reported'}")
     print(f"Formats:   {len(info.formats)}")
-
-
-def format_progress(progress: Progress) -> str:
-    percent = progress.percent
-    parts = ["  ?%" if percent is None else f"{percent:5.1f}%"]
-    if progress.downloaded_bytes is not None:
-        parts.append(f"{progress.downloaded_bytes / 1_048_576:.1f} MiB")
-    if progress.speed:
-        parts.append(f"{progress.speed / 1024:.0f} KiB/s")
-    if progress.eta_seconds is not None:
-        minutes, seconds = divmod(progress.eta_seconds, 60)
-        parts.append(f"ETA {minutes}:{seconds:02d}")
-    return "  ".join(parts)
 
 
 def run_download(engine: YtDlpEngine, args: argparse.Namespace,

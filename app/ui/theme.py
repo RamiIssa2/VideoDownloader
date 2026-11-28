@@ -1,0 +1,50 @@
+"""All colors and styles live here, so themes are easy to change or add."""
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
+
+DARK = {
+    "window": "#1e1f22", "sidebar": "#17181a", "field": "#2b2d31",
+    "border": "#3f4147", "text": "#e3e5e8", "muted": "#9a9da3",
+    "accent": "#3b82f6", "accent_hover": "#5a97f7", "button": "#35373c",
+    "warning": "#f0b35a",
+}
+
+_TEMPLATE = """
+QWidget {{ background: {window}; color: {text}; font-size: 10pt; }}
+QLabel, QToolButton {{ background: transparent; }}
+QLabel#pageTitle {{ font-size: 18pt; font-weight: 600; }}
+QLabel#videoTitle {{ font-weight: 600; }}
+QLabel#muted {{ color: {muted}; }}
+QLabel#warning {{ color: {warning}; }}
+QFrame#sidebar {{ background: {sidebar}; }}
+QFrame#sidebar QPushButton {{ background: transparent; border: none;
+    text-align: left; padding: 10px 14px; border-radius: 6px; }}
+QFrame#sidebar QPushButton:hover {{ background: {button}; }}
+QFrame#sidebar QPushButton:checked {{ background: {field}; color: {accent}; }}
+QLineEdit, QComboBox {{ background: {field}; border: 1px solid {border};
+    border-radius: 6px; padding: 7px 9px; }}
+QLineEdit:focus, QComboBox:focus {{ border-color: {accent}; }}
+QLineEdit:disabled, QComboBox:disabled {{ color: {muted}; }}
+QComboBox QAbstractItemView {{ background: {field};
+    selection-background-color: {accent}; }}
+QPushButton {{ background: {button}; border: 1px solid {border};
+    border-radius: 6px; padding: 7px 16px; }}
+QPushButton:hover {{ border-color: {accent}; }}
+QPushButton:disabled {{ color: {muted}; border-color: {border}; }}
+QPushButton#primary {{ background: {accent}; border-color: {accent}; color: white; }}
+QPushButton#primary:hover {{ background: {accent_hover}; }}
+QPushButton#primary:disabled {{ background: {button}; border-color: {border};
+    color: {muted}; }}
+QToolButton {{ border: none; padding: 4px 0; }}
+QProgressBar {{ background: {field}; border: none; border-radius: 5px;
+    min-height: 10px; max-height: 10px; }}
+QProgressBar::chunk {{ background: {accent}; border-radius: 5px; }}
+"""
+
+
+def apply_theme(app: QApplication, colors: dict[str, str] = DARK) -> None:
+    app.setStyle("Fusion")
+    # Also asks Windows for a dark title bar.
+    app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
+    app.setStyleSheet(_TEMPLATE.format(**colors))

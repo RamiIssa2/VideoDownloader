@@ -1,6 +1,6 @@
 """Plain data objects shared between the engine and (later) the UI."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
@@ -37,6 +37,9 @@ class VideoInfo:
     duration_seconds: float | None
     website: str
     formats: tuple[FormatInfo, ...]
+    # yt-dlp's full answer, so a download can reuse it. May contain signed URLs:
+    # never log it or keep it on disk longer than needed.
+    raw_json: str = field(default="", repr=False, compare=False)
 
     @property
     def video_qualities(self) -> list[int]:

@@ -1,0 +1,32 @@
+"""Turn numbers into readable text, for both the window and the command line."""
+
+from app.core.models import Progress, VideoInfo
+
+
+def format_duration(seconds: float) -> str:
+    minutes, secs = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+
+
+def format_progress(progress: Progress, separator: str = "  ") -> str:
+    percent = progress.percent
+    parts = ["?%" if percent is None else f"{percent:.1f}%"]
+    if progress.downloaded_bytes is not None:
+        parts.append(f"{progress.downloaded_bytes / 1_048_576:.1f} MiB")
+    if progress.speed:
+        parts.append(f"{progress.speed / 1024:.0f} KiB/s")
+    if progress.eta_seconds is not None:
+        parts.append(f"ETA {format_duration(progress.eta_seconds)}")
+    return separator.join(parts)
+
+
+def describe_video(info: VideoInfo) -> str:
+    parts = [info.website]
+    if info.uploader:
+        parts.append(info.uploader)
+    if info.duration_seconds is not None:
+        parts.append(format_duration(info.duration_seconds))
+    if info.video_qualities:
+        parts.append(f"up to {info.video_qualities[0]}p")
+    return " · ".join(parts)

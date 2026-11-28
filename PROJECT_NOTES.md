@@ -133,11 +133,12 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - [x] Connection option (`--direct`), fewer requests, vertical quality fix: verified on my PC (34 tests; YouTube `info --direct` listed 144p-1080p; Wikimedia works with system proxy). Commit `1c0d6fb` (includes step 1 code), pushed
 - [x] Milestone 1 complete (step 2 verified on my PC with Wikimedia; commit `9f086ca`, pushed)
   - [x] 61 tests pass; custom name; existing file not overwritten
-  - [x] Stopped twice with Ctrl+C and finished on the third run (confirm it continued rather than restarted)
+  - [x] Stopped twice with Ctrl+C and finished on the third run (confirmed: it continued, not restarted)
   - [x] Finished despite Wi-Fi off for a few seconds (long outage not tested)
   - [ ] Not yet tested with real downloads: separate video and audio merged by FFmpeg
+- [ ] Milestone 2: window with sidebar (code provided; GUI and `--load-info-json` not yet run for real)
 
-Code: `app/main.py` and `app/ui/` (empty window); `app/infra/` (paths, redacting rotating logs); `app/core/models.py`; `app/engine/` (errors, process runner, yt-dlp wrapper); `app/cli.py`; `tests/`.
+Code: `app/main.py`; `app/ui/` (window, pages, theme, job runner); `app/core/` (models, session, file names, formatting); `app/engine/` (errors, process runner, yt-dlp wrapper); `app/infra/` (paths, settings, logs); `app/cli.py`; `tests/`.
 
 Commands (from the project root, using `.\.venv\Scripts\python.exe`):
 - App: `-m app.main`
@@ -150,18 +151,24 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Commit and push these notes.
-2. Agree on the Milestone 2 layout, then build it.
-
-Milestone 2 proposal (awaiting approval):
-- Sidebar: Download, Settings
-- Download page: link, folder + Browse, optional file name, connection choice, Download and Stop buttons, progress bar, status
-- Downloads run in the background; closing the window during a download asks first
-- No automatic requests when a link is pasted
-- Dark theme by default, with styles in one place; the theme selector comes in Milestone 6
-- Remember the folder between runs; connection starts as System proxy
+1. Extract `milestone2.zip`, run tests (expect 75 passed).
+2. Run `python -m app.main` and test the window (Get details, Stop/Resume, Cancel, close during download, Direct).
+3. Commit and push.
+4. Milestone 3: quality choice and download types (includes testing FFmpeg merging).
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
+
+## Milestone 2 design (approved with changes)
+- Sidebar: Download, Settings (placeholder)
+- Get details button; file name prefilled with the video title (editable). Nothing is requested just by pasting
+- Download reuses the fetched details (if under 30 minutes old) through `--load-info-json`; the temporary file is deleted afterwards; retries and Resume use the link
+- Connection is inside collapsible Advanced settings; starts as System proxy; current choice shown when collapsed
+- One Stop/Resume button; Cancel deletes only that download's partial files (asks first)
+- A failed download can be resumed or cancelled
+- Closing during a download asks first and keeps partial files. A paused download is not remembered after restart (Milestone 4)
+- Download folder saved in `%LOCALAPPDATA%\VideoDownloader\settings.json`
+- Dark theme only for now, styles in `app/ui/theme.py`
+- Logic lives in `app/core/session.py` (tested without Qt); `app/ui/` stays thin
 
 ## 9. Open questions
 - Arabic may be added later (undecided). For now, keep UI text translatable (Qt `tr()`) and use layouts that can mirror for right-to-left. No Arabic work yet.
@@ -204,3 +211,4 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-11-28 | yt-dlp follows the Windows system proxy by default; a direct run read a YouTube title. Engine change not yet made |
 | 2026-11-28 | Alternatives reviewed (browser traffic capture, screen recording, third-party site as middleman); recommendation: stay with yt-dlp. Awaiting my decision |
 | 2026-11-28 | Stay with yt-dlp; add opt-in direct connection (system proxy stays default); minimize requests |
+| 2026-11-28 | Milestone 2 layout: collapsible advanced settings, Stop/Resume toggle, Cancel, prefilled file name |

@@ -33,8 +33,19 @@ def kill_tree(process: subprocess.Popen) -> None:
             pass
 
 
-def run_process(command: Sequence[str], timeout: float) -> ProcessResult:
-    """Run a command and capture UTF-8 output. Raises TimeoutExpired or OSError."""
+class ProcessStopped(Exception):
+    """The caller asked for the process to stop."""
+
+
+def run_process(
+    command: Sequence[str],
+    timeout: float,
+    stop: threading.Event | None = None,
+) -> ProcessResult:
+    """Run a command and capture UTF-8 output.
+
+    Raises TimeoutExpired, OSError, or ProcessStopped if stop gets set.
+    """
     process = subprocess.Popen(
         list(command),
         stdin=subprocess.DEVNULL,
@@ -46,9 +57,20 @@ def run_process(command: Sequence[str], timeout: float) -> ProcessResult:
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         start_new_session=os.name != "nt",
     )
+    deadline = time.monotonic() + timeout
     try:
-        stdout, stderr = process.communicate(timeout=timeout)
-    except BaseException:  # includes timeout and Ctrl+C
+        while True:
+            if stop is not None and stop.is_set():
+                raise ProcessStopped
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(list(command), timeout)
+            try:
+                stdout, stderr = process.communicate(timeout=min(0.2, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                continue  # communicate() keeps the output read so far
+    except BaseException:  # includes timeout, stop and Ctrl+C
         kill_tree(process)
         process.communicate()
         raise
@@ -59,6 +81,7 @@ def stream_process(
     command: Sequence[str],
     on_line: Callable[[str], None],
     idle_timeout: float,
+    stop: threading.Event | None = None,
 ) -> int:
     """Run a command, passing each output line (stdout and stderr) to on_line.
 
@@ -88,6 +111,8 @@ def stream_process(
     try:
         last_output = time.monotonic()
         while True:
+            if stop is not None and stop.is_set():
+                raise ProcessStopped
             try:
                 # Short waits keep Ctrl+C responsive on Windows.
                 line = lines.get(timeout=0.2)
