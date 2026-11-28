@@ -131,7 +131,11 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
   - [x] `info` reads a Wikimedia Commons video (first try timed out and was reported as NETWORK; second worked)
   - [x] YouTube details through the app work with `--direct` (system proxy hit the bot check earlier). Download not yet tested
 - [x] Connection option (`--direct`), fewer requests, vertical quality fix: verified on my PC (34 tests; YouTube `info --direct` listed 144p-1080p; Wikimedia works with system proxy). Commit `1c0d6fb` (includes step 1 code), pushed
-- [ ] Milestone 1, step 2: download one video with progress (code provided; not yet run with real yt-dlp)
+- [x] Milestone 1 complete (step 2 verified on my PC with Wikimedia; commit `9f086ca`, pushed)
+  - [x] 61 tests pass; custom name; existing file not overwritten
+  - [x] Stopped twice with Ctrl+C and finished on the third run (confirm it continued rather than restarted)
+  - [x] Finished despite Wi-Fi off for a few seconds (long outage not tested)
+  - [ ] Not yet tested with real downloads: separate video and audio merged by FFmpeg
 
 Code: `app/main.py` and `app/ui/` (empty window); `app/infra/` (paths, redacting rotating logs); `app/core/models.py`; `app/engine/` (errors, process runner, yt-dlp wrapper); `app/cli.py`; `tests/`.
 
@@ -146,10 +150,16 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Extract `milestone1-step2.zip`, run tests (expect 61 passed).
-2. Download a reuse-licensed video (Wikimedia): check playback, custom name, repeat run, Ctrl+C then resume.
-3. Commit and push. That completes Milestone 1.
-4. Milestone 2: basic UI with sidebar.
+1. Commit and push these notes.
+2. Agree on the Milestone 2 layout, then build it.
+
+Milestone 2 proposal (awaiting approval):
+- Sidebar: Download, Settings
+- Download page: link, folder + Browse, optional file name, connection choice, Download and Stop buttons, progress bar, status
+- Downloads run in the background; closing the window during a download asks first
+- No automatic requests when a link is pasted
+- Dark theme by default, with styles in one place; the theme selector comes in Milestone 6
+- Remember the folder between runs; connection starts as System proxy
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
 
@@ -176,7 +186,7 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 - `youtube:skip=hls` hides HLS-only formats (e.g. some live streams).
 - YouTube can offer many dubbed audio tracks (and DRC variants). Audio selection must prefer the original track (Milestone 3).
 - Custom names replace `%` and `$` with `_`; folders containing them are rejected.
-- Resuming after Ctrl+C or a disconnect is not yet verified. Waiting for the connection and a saved queue come in Milestone 4.
+- Resume has only had basic testing; the app does not yet show whether a download resumed. Waiting for the connection and a saved queue come in Milestone 4.
 
 ## 12. Decision log
 | Date | Decision |
