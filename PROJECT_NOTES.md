@@ -34,6 +34,7 @@ This file is the shared record for the project. Update it after each milestone o
 ### Future
 - [ ] More sidebar options (the layout must allow for this from the start)
 - [ ] Detect the website and show its icon next to the link field
+- [ ] Select Direct automatically for YouTube links: opt-in setting, off by default, with the IP address warning; clearly shown when applied and changeable per download
 - [ ] Choose the video or audio file format
 - [ ] Support and test other websites
 
@@ -88,7 +89,7 @@ Rules:
 
 ## 5. Design notes
 - **Download (Milestone 1):** one yt-dlp run, plus one extra attempt after 10 s for network or timeout errors only (yt-dlp also retries 5 times). Partial files go in `<folder>\.incomplete\<link hash>`. Default name is `title [id]`. Never overwrite. Stop after 10 minutes without output.
-- **Requests:** One yt-dlp run per user action (it makes several web requests). No background polling or automatic checks. No automatic retry after bot-check or rate-limit errors. Never switch connection mode automatically. Limit network retries; reuse details already read where safe; leave yt-dlp's cache on. Add pauses between playlist items.
+- **Requests:** One yt-dlp run per user action (it makes several web requests). No background polling or automatic checks. No automatic retry after bot-check or rate-limit errors. Never switch connection mode automatically unless I have turned on a setting for it. Limit network retries; reuse details already read where safe; leave yt-dlp's cache on. Add pauses between playlist items.
 - **Resume:** Keep partial files and use yt-dlp's continue and retry options. The app also needs its own waiting and retry logic, plus a saved queue. On retry, run again from the original page link, with the same folder, name and format, because media links can expire. Resuming depends on server and format support, so test it, especially for live streams.
 - **Cancel or pause:** Stop the whole process tree, including FFmpeg. Pause keeps partial files.
 - **Filenames:** Remove characters Windows doesn't allow, handle reserved names and long paths, and don't silently overwrite files.
@@ -136,7 +137,10 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
   - [x] Stopped twice with Ctrl+C and finished on the third run (confirmed: it continued, not restarted)
   - [x] Finished despite Wi-Fi off for a few seconds (long outage not tested)
   - [ ] Not yet tested with real downloads: separate video and audio merged by FFmpeg
-- [ ] Milestone 2: window with sidebar (code provided; GUI and `--load-info-json` not yet run for real)
+- [ ] Milestone 2: window with sidebar
+  - [x] 75 tests and window tests 1-7 pass on my PC; YouTube Get details works with Direct (no YouTube download)
+  - [ ] Spacing between fields and buttons: fix provided
+  - [ ] Check the log to confirm fetched details were reused without "The info failed to download"
 
 Code: `app/main.py`; `app/ui/` (window, pages, theme, job runner); `app/core/` (models, session, file names, formatting); `app/engine/` (errors, process runner, yt-dlp wrapper); `app/infra/` (paths, settings, logs); `app/cli.py`; `tests/`.
 
@@ -151,24 +155,12 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Extract `milestone2.zip`, run tests (expect 75 passed).
-2. Run `python -m app.main` and test the window (Get details, Stop/Resume, Cancel, close during download, Direct).
-3. Commit and push.
-4. Milestone 3: quality choice and download types (includes testing FFmpeg merging).
+1. Apply `spacing-fix.zip`, check the window and the log.
+2. Commit and push to finish Milestone 2.
+3. Milestone 3: quality choice and download types (includes testing FFmpeg merging).
+4. With the Settings page (Milestone 6, or earlier if I ask): automatic Direct for YouTube.
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
-
-## Milestone 2 design (approved with changes)
-- Sidebar: Download, Settings (placeholder)
-- Get details button; file name prefilled with the video title (editable). Nothing is requested just by pasting
-- Download reuses the fetched details (if under 30 minutes old) through `--load-info-json`; the temporary file is deleted afterwards; retries and Resume use the link
-- Connection is inside collapsible Advanced settings; starts as System proxy; current choice shown when collapsed
-- One Stop/Resume button; Cancel deletes only that download's partial files (asks first)
-- A failed download can be resumed or cancelled
-- Closing during a download asks first and keeps partial files. A paused download is not remembered after restart (Milestone 4)
-- Download folder saved in `%LOCALAPPDATA%\VideoDownloader\settings.json`
-- Dark theme only for now, styles in `app/ui/theme.py`
-- Logic lives in `app/core/session.py` (tested without Qt); `app/ui/` stays thin
 
 ## 9. Open questions
 - Arabic may be added later (undecided). For now, keep UI text translatable (Qt `tr()`) and use layouts that can mirror for right-to-left. No Arabic work yet.
@@ -212,3 +204,4 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-11-28 | Alternatives reviewed (browser traffic capture, screen recording, third-party site as middleman); recommendation: stay with yt-dlp. Awaiting my decision |
 | 2026-11-28 | Stay with yt-dlp; add opt-in direct connection (system proxy stays default); minimize requests |
 | 2026-11-28 | Milestone 2 layout: collapsible advanced settings, Stop/Resume toggle, Cancel, prefilled file name |
+| 2026-11-28 | Future: opt-in automatic Direct for YouTube. The Cancel question does not pause the download (current behavior) |

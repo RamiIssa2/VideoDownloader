@@ -65,6 +65,7 @@ class DownloadPage(QWidget):
         self._link.setPlaceholderText(self.tr("Paste a video link"))
         self._fetch = QPushButton(self.tr("Get details"))
         link_row = QHBoxLayout()
+        link_row.setSpacing(10)
         link_row.addWidget(self._link, 1)
         link_row.addWidget(self._fetch)
         form.addRow(self.tr("Link"), link_row)
@@ -80,6 +81,7 @@ class DownloadPage(QWidget):
         self._folder.setReadOnly(True)
         self._browse = QPushButton(self.tr("Browse"))
         folder_row = QHBoxLayout()
+        folder_row.setSpacing(10)
         folder_row.addWidget(self._folder, 1)
         folder_row.addWidget(self._browse)
         form.addRow(self.tr("Save to"), folder_row)
@@ -115,6 +117,7 @@ class DownloadPage(QWidget):
         self._update_advanced_title()
 
         buttons = QHBoxLayout()
+        buttons.setSpacing(10)
         self._download = QPushButton(self.tr("Download"))
         self._download.setObjectName("primary")
         self._stop_resume = QPushButton(self.tr("Stop"))
