@@ -68,12 +68,13 @@ def main(argv: list[str] | None = None) -> int:
     engine = YtDlpEngine(TOOLS_DIR)
     source = source_for(args.url)
     extra_args = source.ytdlp_args if source else ()
+    quick_server_retry = source is None or source.server_retry_delays is None
     try:
         if args.command == "info":
             print_info(engine.get_video_info(
                 args.url, connection, extra_args=extra_args))
         else:
-            run_download(engine, args, connection, extra_args)
+            run_download(engine, args, connection, extra_args, quick_server_retry)
     except KeyboardInterrupt:
         logging.getLogger("app.cli").info("Stopped by the user")
         print("\nStopped. Partial files are kept; run the same command to try resuming.")
@@ -109,7 +110,8 @@ def print_info(info: VideoInfo) -> None:
 
 
 def run_download(engine: YtDlpEngine, args: argparse.Namespace,
-                 connection: ConnectionMode, extra_args: tuple[str, ...]) -> None:
+                 connection: ConnectionMode, extra_args: tuple[str, ...],
+                 quick_server_retry: bool) -> None:
     line_open = False
 
     def show_progress(progress: Progress) -> None:
@@ -128,7 +130,8 @@ def run_download(engine: YtDlpEngine, args: argparse.Namespace,
     request = DownloadRequest(args.url, args.folder, args.name,
                               args.max_quality, connection, extra_args,
                               mode=TYPES[args.type])
-    result = engine.download(request, show_progress, show_status)
+    result = engine.download(request, show_progress, show_status,
+                             quick_server_retry=quick_server_retry)
     if result.already_existed:
         show_status("A file with this name already exists. Nothing was overwritten.")
     else:

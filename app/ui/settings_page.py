@@ -25,9 +25,11 @@ class SettingsPage(QWidget):
         self.retry_warning = ShortWarning(
             self.tr("If a VPN or proxy drops, a retry may expose your IP address."),
             self.tr(
-                "Only network and timeout errors during a download are retried: "
-                "after 15 s, 30 s, 1, 2 and 5 minutes. Then the download stays "
-                "paused. Each retry may contact the website again.\n\n"
+                "Only network, timeout and temporary server errors (502, 503 and "
+                "504) during a download are retried: after 15 s, 30 s, 1, 2 and "
+                "5 minutes. For YouTube, server errors get at most 2 retries, "
+                "after 1 and 5 minutes. Then the download stays paused. Each "
+                "retry may contact the website again.\n\n"
                 "The app can't tell whether a VPN or proxy has dropped. It never "
                 "changes your connection setting, but a retry may then use your "
                 "own IP address. Turn this on only if that is safe for you."))

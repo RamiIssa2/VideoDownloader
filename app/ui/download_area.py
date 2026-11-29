@@ -56,7 +56,9 @@ class DownloadArea(QWidget):
         for source in SOURCES:
             # Each page has its own session, so it keeps its own contents.
             session = DownloadSession(engine, extra_args=source.ytdlp_args,
-                                      store=store, source_id=source.id)
+                                      store=store, source_id=source.id,
+                                      quick_server_retry=(
+                                          source.server_retry_delays is None))
             page = PAGE_CLASSES[source.id](source, session, settings)
             page.lock_changed.connect(self._update_lock)
             page.switch_requested.connect(self._switch_with_link)

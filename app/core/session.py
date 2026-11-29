@@ -76,7 +76,9 @@ class DownloadSession:
         extra_args: tuple[str, ...] = (),
         store=None,              # saves the unfinished download (PendingStore)
         source_id: str = "",
+        quick_server_retry: bool = True,
     ) -> None:
+        self._quick_server_retry = quick_server_retry
         self._store = store
         self._source_id = source_id
         self.title = ""
@@ -215,7 +217,8 @@ class DownloadSession:
             OutcomeKind.COMPLETED,
             result=self._engine.download(
                 request, on_progress, on_status, stop=stop, info_json=info_json,
-                on_streams=remember, resume=resume, fresh=fresh)))
+                on_streams=remember, resume=resume, fresh=fresh,
+                quick_server_retry=self._quick_server_retry)))
         stop = self._stop
         self.state = State.DOWNLOADING
         return job

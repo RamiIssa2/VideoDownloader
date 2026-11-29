@@ -25,6 +25,7 @@ from app.core.models import ConnectionMode, PendingDownload, Progress
 from app.core.retry import AutoRetry
 from app.core.session import DownloadSession, OutcomeKind, Report, State
 from app.engine.errors import ErrorKind
+from app.engine.ytdlp import RETRYABLE
 from app.infra.settings import Settings
 from app.sites.base import Source
 from app.sites.registry import get_source, source_for
@@ -421,10 +422,12 @@ class DownloadFlowPage(QWidget):
         if (not self._settings.auto_retry
                 or self._session.state is not State.PAUSED
                 or error is None
-                or error.kind not in (ErrorKind.NETWORK, ErrorKind.TIMEOUT)):
+                or error.kind not in RETRYABLE):
             return
+        limited = (self.source.server_retry_delays
+                   if error.kind is ErrorKind.SERVER_UNAVAILABLE else None)
         self._retry_message = self.status.text()
-        if self._retry.schedule():
+        if self._retry.schedule(limited):
             self._show_countdown()
             self._retry_timer.start()
         else:
@@ -434,7 +437,7 @@ class DownloadFlowPage(QWidget):
     def _show_countdown(self) -> None:
         self.status.setText(self._retry_message + "\n" + self.tr(
             "Automatic retry {} of {} in {} s.").format(
-                self._retry.attempt, self._retry.total, self._retry.remaining))
+                self._retry.number, self._retry.limit, self._retry.remaining))
 
     def _on_retry_tick(self) -> None:
         if self._asking:

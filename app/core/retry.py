@@ -9,6 +9,9 @@ class AutoRetry:
         self._delays = delays
         self.attempt = 0          # retries scheduled since the last reset
         self.remaining: int | None = None   # seconds; None = not counting
+        self._limited_used = 0
+        self.number = 0           # "retry {number} of {limit}", for display
+        self.limit = len(delays)
 
     @property
     def waiting(self) -> bool:
@@ -22,11 +25,23 @@ class AutoRetry:
     def used_up(self) -> bool:
         return self.attempt >= self.total
 
-    def schedule(self) -> bool:
-        """Start the next countdown. False if no retries are left."""
+    def schedule(self, limited: tuple[int, ...] | None = None) -> bool:
+        """Start the next countdown. False if no retries are left.
+
+        limited gives an error its own shorter list of waits. Those retries also
+        count toward the overall total.
+        """
         if self.used_up:
             return False
-        self.remaining = self._delays[self.attempt]
+        if limited is None:
+            self.remaining = self._delays[self.attempt]
+            self.number, self.limit = self.attempt + 1, self.total
+        elif self._limited_used < len(limited):
+            self.remaining = limited[self._limited_used]
+            self._limited_used += 1
+            self.number, self.limit = self._limited_used, len(limited)
+        else:
+            return False
         self.attempt += 1
         return True
 
@@ -47,4 +62,5 @@ class AutoRetry:
     def reset(self) -> None:
         """The user acted, so a new series of retries may start."""
         self.attempt = 0
+        self._limited_used = 0
         self.remaining = None

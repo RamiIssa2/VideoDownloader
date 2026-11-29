@@ -45,7 +45,7 @@ IDLE_TIMEOUT_SECONDS = 600
 # One extra attempt, for temporary network failures only.
 MAX_ATTEMPTS = 2
 RETRY_DELAY_SECONDS = 10
-RETRYABLE = (ErrorKind.NETWORK, ErrorKind.TIMEOUT)
+RETRYABLE = (ErrorKind.NETWORK, ErrorKind.TIMEOUT, ErrorKind.SERVER_UNAVAILABLE)
 INCOMPLETE_DIR = ".incomplete"
 STAGING_DIR = "finished"
 
@@ -173,6 +173,7 @@ class YtDlpEngine:
         on_streams: Callable[[tuple[StreamPin, ...]], None] = lambda pins: None,
         resume: bool = False,
         fresh: bool = False,
+        quick_server_retry: bool = True,
     ) -> DownloadResult:
         """Download one video. Raises EngineError, or ProcessStopped.
 
@@ -182,6 +183,7 @@ class YtDlpEngine:
         on_streams reports the streams yt-dlp chose. A request that already has
         streams only continues if the website still offers exactly those.
         fresh means a new download: leftover partial data is deleted, not continued.
+        quick_server_retry=False skips the extra attempt after a server error.
         """
         request = _normalize(request)
         if request.name is not None and not sanitize_filename(request.name):
@@ -239,10 +241,13 @@ class YtDlpEngine:
             except EngineError as exc:
                 if request.streams and exc.kind is ErrorKind.FORMAT_UNAVAILABLE:
                     raise EngineError(ErrorKind.CANT_RESUME, exc.detail) from exc
-                if exc.kind not in RETRYABLE or attempt == MAX_ATTEMPTS:
+                server = exc.kind is ErrorKind.SERVER_UNAVAILABLE
+                if (exc.kind not in RETRYABLE or attempt == MAX_ATTEMPTS
+                        or (server and not quick_server_retry)):
                     raise
                 log.warning("Temporary failure (%s); retrying", exc.kind.name)
-                on_status(f"Network problem. Trying again in "
+                problem = "Server or proxy unavailable" if server else "Network problem"
+                on_status(f"{problem}. Trying again in "
                           f"{RETRY_DELAY_SECONDS} seconds...")
                 if stop is None:
                     self._sleep(RETRY_DELAY_SECONDS)

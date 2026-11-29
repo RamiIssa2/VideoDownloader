@@ -11,6 +11,10 @@ class Source:
     name: str                        # shown in the Source dropdown
     accepts: Callable[[str], bool]   # is this web address meant for this source?
     ytdlp_args: tuple[str, ...] = ()
+    # None: retry server errors (502-504) like network errors. A tuple: be
+    # careful with this site. No quick second attempt, and automatic retries for
+    # these errors happen only after these waits (in seconds).
+    server_retry_delays: tuple[int, ...] | None = None
 
 
 def web_host(url: str) -> str | None:

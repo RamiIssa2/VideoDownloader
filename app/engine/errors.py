@@ -9,6 +9,7 @@ class ErrorKind(Enum):
     NETWORK = "Network problem. Check your connection and try again."
     TIMEOUT = "The request took too long and was stopped."
     RATE_LIMITED = "The website is limiting requests. Wait a while and try again."
+    SERVER_UNAVAILABLE = "The server or proxy is temporarily unavailable."
     SIGN_IN_REQUIRED = "The website requires signing in or a verification check."
     UNAVAILABLE = "This video isn't available."
     FORMAT_UNAVAILABLE = ("That type or quality isn't available now. Cancel, then "
@@ -50,6 +51,8 @@ _PATTERNS: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
     (ErrorKind.FORMAT_UNAVAILABLE, ("requested format is not available",)),
     (ErrorKind.UNAVAILABLE, ("video unavailable", "has been removed",
                              "not available", "http error 404")),
+    (ErrorKind.SERVER_UNAVAILABLE, ("http error 502", "http error 503",
+                                    "http error 504")),
     (ErrorKind.NETWORK, ("getaddrinfo failed", "failed to resolve", "timed out",
                          "connection reset", "connection refused",
                          "connection aborted", "network is unreachable",
@@ -62,6 +65,11 @@ _PATTERNS: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
 )
 
 
+# Causes trusted from retry messages when a fragment is reported missing.
+_FRAGMENT_CAUSES = (ErrorKind.RATE_LIMITED, ErrorKind.SERVER_UNAVAILABLE,
+                    ErrorKind.NETWORK, ErrorKind.TIMEOUT)
+
+
 def classify_download(errors: str, output: str) -> ErrorKind:
     """Classify a failed download from its error lines and recent output."""
     kind = classify(errors or output)
@@ -69,7 +77,7 @@ def classify_download(errors: str, output: str) -> ErrorKind:
         # A missing fragment: the cause is only in the earlier retry messages.
         causes = "\n".join(s for s in output.splitlines() if "Got error:" in s)
         cause = classify(causes)
-        if cause in (ErrorKind.NETWORK, ErrorKind.TIMEOUT):
+        if cause in _FRAGMENT_CAUSES:
             return cause
     return kind
 

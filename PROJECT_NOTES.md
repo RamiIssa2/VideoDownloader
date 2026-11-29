@@ -1,6 +1,6 @@
 # Video Downloader: Project Notes
 
-Last updated: 2026-11-27
+Last updated: 2026-11-30
 
 This file is the shared record for the project. Update it after each milestone or decision.
 
@@ -22,7 +22,7 @@ This file is the shared record for the project. Update it after each milestone o
 - [x] Rename the file before downloading
 - [x] Choose video quality
 - [x] Download video with audio, audio only, or video without audio
-- [ ] Resume after an internet disconnection instead of restarting
+- [x] Resume after an internet disconnection instead of restarting (see known issues for limits)
 - [ ] Download single videos or whole playlists, depending on the link
 - [ ] Clean, user-friendly UI that is easy to update
 - [ ] Internal logs I can access: errors, warnings and failures
@@ -79,6 +79,7 @@ External tools live in `tools\` as `yt-dlp.exe`, `ffmpeg.exe`, `ffprobe.exe` and
       engine/    yt-dlp process, progress parsing, error classification
       sites/     website detection and per-site behavior
       infra/     logging, storage, paths
+    scripts/     developer tools (local test server)
     tests/
     tools/       external binaries (not committed to Git)
 
@@ -139,6 +140,10 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
   - [x] Finished despite Wi-Fi off for a few seconds (long outage not tested)
   - [ ] Not yet tested with real downloads: separate video and audio merged by FFmpeg
 - [x] Milestone 2 complete: window with sidebar (committed and pushed)
+  - [x] YouTube Get details has worked with both connection options in testing (download not tested)
+  - [x] 75 tests and window tests 1-7 pass on my PC; YouTube Get details works with Direct (no YouTube download)
+  - [x] Spacing between fields and buttons: approved
+  - [ ] Check the log to confirm fetched details were reused without "The info failed to download"
 - [x] Sources and staged pages: 97 tests and window tests 1-10 pass (including safe overwrite); committed and pushed
   - [x] Longer Direct warning (VPN advice): verified, committed and pushed
 - [x] Milestone 3 complete (2026-11-28; committed and pushed)
@@ -147,11 +152,11 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
   - [x] FFmpeg merge confirmed at 720p (FFprobe: 1280x720 video and an audio stream). The earlier 640x360 file came from a 360p overwrite test (matches the log)
   - [x] Overlapping warning fixed; the page scrolls
   - [ ] Real YouTube download not tested
-- [ ] Milestone 4: code provided (152 tests and simulated window checks pass in Claude's environment; not yet run with the real window, Windows or real yt-dlp)
-  - [x] YouTube Get details has worked with both connection options in testing (download not tested)
-  - [x] 75 tests and window tests 1-7 pass on my PC; YouTube Get details works with Direct (no YouTube download)
-  - [x] Spacing between fields and buttons: approved
-  - [ ] Check the log to confirm fetched details were reused without "The info failed to download"
+- [x] Milestone 4 complete (tested 2026-11-29; committed and pushed)
+  - [x] 152 tests and resume tests 1-8 pass on my PC (test 2 passed with Direct; see the HTTP 503 issue)
+  - [x] Logs show: countdown retry 15 s after a failure; a missing stream stops Resume; the internet download finished after resuming
+  - [ ] HTTP 502/503/504 fix built (168 tests in Claude's environment); not yet tested on my PC
+  - [ ] Real YouTube download and long outage not tested
 
 Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
@@ -166,11 +171,24 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Apply `milestone4.zip` and run the tests (expect 152).
-2. Run the resume tests below.
-3. Commit and push, then detail the Milestone 5 design.
+1. Apply `server-errors.zip`, run the tests (expect 168) and the server error tests, then commit and push.
+2. Detail the Milestone 5 design for approval.
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
+
+## Fix: HTTP 502/503/504 (approved and built 2026-11-30; not yet tested on my PC)
+Found in resume test 2: on System proxy, with the local test server stopped, yt-dlp got HTTP 503 (almost certainly from the proxy, since the server wasn't running). The app classed it as UNKNOWN, so no automatic retry started.
+1. 502, 503 and 504 mean "The server or proxy is temporarily unavailable." 429 stays "rate limited" with no retry by the app (including when found only in a missing fragment's retry messages).
+2. Sources other than YouTube: retried like network errors.
+3. YouTube, for these errors: no quick retry; with auto-retry on, at most 2 retries (1 and 5 min; they also count toward the overall 5); off, none. Other YouTube errors unchanged. Set per source with `server_retry_delays` in `app/sites/`.
+- The YouTube rule and 502/504 are covered by automated tests only; errors can't be forced on real YouTube.
+
+### Server error tests
+Server (stop the old one first; project root): `.\.venv\Scripts\python.exe scripts\flaky_server.py "$env:TEMP\vdtest"`
+Fail: `Set-Content "$env:TEMP\vdtest\fail.txt" 503` (or 429). Recover: `Remove-Item "$env:TEMP\vdtest\fail.txt"`
+- A: Video link, Direct, auto-retry on: Get details, fail 503, Download; new message and countdown (about 1-2 min); recover, Retry now; finishes.
+- B: new name, same with 429: "limiting requests", no countdown, no new requests afterwards; recover, Cancel.
+- C (optional): System proxy, Get details, stop the server, Download (VPN/proxy settings unchanged).
 
 ## Milestone 3 design (approved 2026-11-28)
 - After Get details: "Download type" (video with audio, audio only, video without audio) and "Quality"
@@ -267,6 +285,8 @@ Command for test 7 (in `$env:TEMP\vdtest`, with `$ffmpeg` set as in the merge te
 - Claude provides the updated version of this file at the end of **every response**, and I replace my local copy.
 
 ## 11. Known issues
+- Over HTTPS, a proxy's own 502-504 may be reported as a connection problem instead (not checked); it then follows the network retry rules.
+- After a lost connection on a split stream, yt-dlp tried the video 6 times, then the audio 6 times, before stopping (about 75 s in the local test). Check whether this can be reduced.
 - The window's dark look on this PC is not the app's own theme; the dark theme and theme setting are still to be built.
 
 Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matched same-named folders inside `app`; they are now limited to the project root.
@@ -319,3 +339,5 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-11-29 | Hidden partial-files folder; manual connection change while paused; resume only with matching streams; auto-retry times; "See more" warnings |
 | 2026-11-29 | M5 becomes the Downloads page (home screen) and queue; playlists and later milestones move down one |
 | 2026-11-29 | New downloads delete leftover partial files; countdown freezes during the Cancel question |
+| 2026-11-29 | Milestone 4 passed testing; committed and pushed |
+| 2026-11-30 | Server errors (502-504) get their own category; YouTube gets at most 2 retries for them (1 and 5 min), only with auto-retry on |

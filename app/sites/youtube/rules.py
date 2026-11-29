@@ -19,4 +19,5 @@ YOUTUBE = Source(
     # Fewer requests: skip the extra HLS stream lists. Trade-off: formats offered
     # only through HLS (e.g. some live streams) won't be listed.
     ytdlp_args=("--extractor-args", "youtube:skip=hls"),
+    server_retry_delays=(60, 300),
 )
