@@ -9,7 +9,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 
@@ -18,7 +18,9 @@ from app.core.models import (
     DownloadMode,
     DownloadRequest,
     DownloadResult,
+    PendingDownload,
     Progress,
+    StreamPin,
     VideoInfo,
 )
 from app.engine.errors import EngineError, ErrorKind
@@ -72,7 +74,12 @@ class DownloadSession:
         engine: YtDlpEngine,
         clock: Callable[[], float] = time.monotonic,
         extra_args: tuple[str, ...] = (),
+        store=None,              # saves the unfinished download (PendingStore)
+        source_id: str = "",
     ) -> None:
+        self._store = store
+        self._source_id = source_id
+        self.title = ""
         self._engine = engine
         self._extra_args = extra_args
         self._clock = clock
@@ -142,9 +149,30 @@ class DownloadSession:
                                        extra_args=self._extra_args,
                                        overwrite=overwrite, mode=mode,
                                        max_quality=max_quality)
+        self.title = self.info.title
+        self._save()
         fresh = self._clock() - self._fetched_at < INFO_MAX_AGE_SECONDS
         info_json = self.info.raw_json if fresh else None
-        return self._download_job(info_json, on_progress, on_status)
+        return self._download_job(info_json, on_progress, on_status, fresh=True)
+
+    def restore(self, pending: PendingDownload) -> None:
+        """Show a download saved by an earlier run as paused. Requests nothing."""
+        self._require(State.IDLE)
+        self.request = replace(pending.request, extra_args=self._extra_args)
+        self.title = pending.title
+        self.state = State.PAUSED
+
+    def set_connection(self, connection: ConnectionMode) -> None:
+        """The user changed the connection of a paused download."""
+        self._require(State.PAUSED)
+        if connection is self.request.connection:
+            return
+        self.request = replace(self.request, connection=connection)
+        # Details read over the old connection must never start a new download:
+        # it would use that connection while the window shows the new one.
+        self.info = None
+        self._fetch_details = None
+        self._save()
 
     def begin_resume(
         self,
@@ -152,17 +180,57 @@ class DownloadSession:
         on_status: Callable[[str], None],
     ) -> Job:
         self._require(State.PAUSED)
+        return self._download_job(None, on_progress, on_status, resume=True)
+
+    def begin_again(
+        self,
+        on_progress: Callable[[Progress], None],
+        on_status: Callable[[str], None],
+        overwrite: bool = False,
+    ) -> Job | None:
+        """Download the same request from the beginning. Returns None, changing
+        nothing, if the old partial files can't be deleted."""
+        if self.request is None:
+            raise RuntimeError("There is no download to start again")
+        self._require(State.IDLE, State.READY, State.PAUSED)
+        if not self._engine.discard_partial(self.request):
+            return None
+        self.request = replace(self.request, streams=(),
+                               overwrite=overwrite or self.request.overwrite)
+        self._save()
         return self._download_job(None, on_progress, on_status)
 
-    def _download_job(self, info_json, on_progress, on_status) -> Job:
+    def _download_job(
+        self, info_json, on_progress, on_status, resume=False, fresh=False
+    ) -> Job:
         request = self.request
+
+        def remember(pins: tuple[StreamPin, ...]) -> None:
+            # Runs on the download thread, before any data arrives. The main
+            # thread doesn't change the request while a download runs.
+            self.request = replace(self.request, streams=pins)
+            self._save()
+
         job = self._new_job(lambda: Outcome(
             OutcomeKind.COMPLETED,
             result=self._engine.download(
-                request, on_progress, on_status, stop=stop, info_json=info_json)))
+                request, on_progress, on_status, stop=stop, info_json=info_json,
+                on_streams=remember, resume=resume, fresh=fresh)))
         stop = self._stop
         self.state = State.DOWNLOADING
         return job
+
+    def _save(self) -> None:
+        if self._store is not None:
+            self._store.save(
+                PendingDownload(self._source_id, self.title, self.request))
+
+    def _forget(self) -> None:
+        if self._store is not None:
+            self._store.clear()
+
+    def _resting_state(self) -> State:
+        return State.READY if self.info is not None else State.IDLE
 
     def request_stop(self) -> None:
         """Stop the download but keep its partial files."""
@@ -179,7 +247,8 @@ class DownloadSession:
             self._cancel_requested = True
             self._stop.set()
         elif self.state is State.PAUSED:
-            self.state = State.READY
+            self.state = self._resting_state()
+            self._forget()
             return self._engine.discard_partial(self.request)
         return True
 
@@ -200,15 +269,18 @@ class DownloadSession:
         self._require(State.DOWNLOADING)
         if outcome.kind is OutcomeKind.COMPLETED:
             # It finished before any stop took effect: keep the file.
-            self.state = State.READY
+            self.state = self._resting_state()
+            self._forget()
             return Report(outcome)
         if cancelled:
-            self.state = State.READY
+            self.state = self._resting_state()
+            self._forget()
             cleaned = self._engine.discard_partial(self.request)
             return Report(outcome, True, not cleaned)
         if (outcome.error is not None
                 and outcome.error.kind is ErrorKind.PLAYLIST):
-            self.state = State.READY
+            self.state = self._resting_state()
+            self._forget()
         else:
             self.state = State.PAUSED
         return Report(outcome)

@@ -68,6 +68,14 @@ class VideoInfo:
 
 
 @dataclass(frozen=True)
+class StreamPin:
+    """One stream a download started with. Resuming must use the same one."""
+
+    format_id: str
+    size: int | None = None          # exact size, only if the site reports it
+
+
+@dataclass(frozen=True)
 class DownloadRequest:
     url: str
     folder: Path
@@ -77,6 +85,16 @@ class DownloadRequest:
     extra_args: tuple[str, ...] = () # source-specific yt-dlp options
     overwrite: bool = False          # replace an existing file, once complete
     mode: DownloadMode = DownloadMode.VIDEO_AUDIO
+    streams: tuple[StreamPin, ...] = ()  # empty until yt-dlp has chosen
+
+
+@dataclass(frozen=True)
+class PendingDownload:
+    """The one unfinished download, as saved between runs of the app."""
+
+    source_id: str
+    title: str
+    request: DownloadRequest
 
 
 @dataclass(frozen=True)

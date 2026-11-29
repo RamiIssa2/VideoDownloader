@@ -18,10 +18,10 @@ This file is the shared record for the project. Update it after each milestone o
 ## 2. Requirements
 
 ### Core
-- [ ] Choose the download folder
-- [ ] Rename the file before downloading
-- [ ] Choose video quality
-- [ ] Download video with audio, audio only, or video without audio
+- [x] Choose the download folder
+- [x] Rename the file before downloading
+- [x] Choose video quality
+- [x] Download video with audio, audio only, or video without audio
 - [ ] Resume after an internet disconnection instead of restarting
 - [ ] Download single videos or whole playlists, depending on the link
 - [ ] Clean, user-friendly UI that is easy to update
@@ -107,11 +107,12 @@ Rules:
 | 1 | Engine and logging, no full UI | A single video's details are read and it downloads; errors are logged |
 | 2 | Basic UI with sidebar | Link, folder, filename and progress work without freezing |
 | 3 | Quality and the three download modes | Each mode produces the correct streams |
-| 4 | Resume and queue | A download continues after a disconnect and an app restart |
-| 5 | Playlists | Item selection works and failures are isolated |
-| 6 | Log viewer, settings, yt-dlp updates, UI polish | Everything is usable from the app |
-| 7 | Packaging | Runs on a Windows PC without Python installed |
-| 8 | Future features | Site icons, format choice, more websites |
+| 4 | Resume after disconnects and restarts | One saved download continues after a disconnect and an app restart |
+| 5 | Downloads page and queue | History and queued downloads are managed from one page |
+| 6 | Playlists | Item selection works and failures are isolated |
+| 7 | Log viewer, settings, yt-dlp updates, UI polish | Everything is usable from the app |
+| 8 | Packaging | Runs on a Windows PC without Python installed |
+| 9 | Future features | Site icons, format choice, more websites |
 
 Basic logging and tests start in Milestone 1 and grow with each milestone.
 
@@ -140,15 +141,13 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - [x] Milestone 2 complete: window with sidebar (committed and pushed)
 - [x] Sources and staged pages: 97 tests and window tests 1-10 pass (including safe overwrite); committed and pushed
   - [x] Longer Direct warning (VPN advice): verified, committed and pushed
-- [ ] Milestone 3: tested with the local stream (2026-11-28)
-  - [x] 120 tests pass; all 3 types and qualities 720p/360p shown; audio only hides Quality
-  - [x] Video with audio, audio only (.m4a), Rename/Overwrite and silent video work
-  - [x] FFmpeg merging works (FFprobe showed one video and one audio stream)
-  - [ ] Confirm a 720p choice gives 1280x720 (the checked file was 640x360; cause not yet confirmed)
-  - [ ] Confirm the `.mp4` still plays after the audio-only download
-  - [ ] Size estimate fix (was "unknown" for the stream): code provided
-  - [ ] Overlapping warning fix: code provided
+- [x] Milestone 3 complete (2026-11-28; committed and pushed)
+  - [x] 123 tests pass; types, qualities, size estimate and Rename/Overwrite work with the local stream
+  - [x] Video with audio, audio only and silent video play; the `.mp4` still plays after the audio-only download
+  - [x] FFmpeg merge confirmed at 720p (FFprobe: 1280x720 video and an audio stream). The earlier 640x360 file came from a 360p overwrite test (matches the log)
+  - [x] Overlapping warning fixed; the page scrolls
   - [ ] Real YouTube download not tested
+- [ ] Milestone 4: code provided (152 tests and simulated window checks pass in Claude's environment; not yet run with the real window, Windows or real yt-dlp)
   - [x] YouTube Get details has worked with both connection options in testing (download not tested)
   - [x] 75 tests and window tests 1-7 pass on my PC; YouTube Get details works with Direct (no YouTube download)
   - [x] Spacing between fields and buttons: approved
@@ -167,10 +166,9 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Apply `fixes.zip` and run the tests (expect 123).
-2. Check the size estimate and the Direct warning layout.
-3. Download video with audio at 720p under a new name; check it with FFprobe and the log.
-4. Commit and push, then agree on the Milestone 4 design (resume and queue).
+1. Apply `milestone4.zip` and run the tests (expect 152).
+2. Run the resume tests below.
+3. Commit and push, then detail the Milestone 5 design.
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
 
@@ -201,6 +199,47 @@ In the project root:
     .\.venv\Scripts\python.exe -m http.server 8000 --bind 127.0.0.1 --directory "$env:TEMP\vdtest"
 
 Leave that window open. In a second terminal, start the app: source "Video link", connection "Direct" (the link is on this PC, so nothing leaves it), link `http://127.0.0.1:8000/manifest.mpd`.
+
+## Milestone 4 design (approved and built 2026-11-29)
+1. Save one unfinished download (link, folder, name, type, quality, connection, chosen stream IDs and exact sizes when reported); no media addresses or cookies.
+2. Partial files stay in the target folder's `.incomplete`, marked hidden in Windows. No single standard exists; staging on the same drive avoids a copy when finishing.
+3. After reopening or a crash, show it paused with Resume and Cancel; no requests until Resume.
+4. The connection can be changed manually while paused; fetch fresh details after a change; show the Direct warning.
+5. Resume only with the same streams (and the same exact size, when reported). Otherwise say it can't be resumed and must start from the beginning (short, with "See more"), with Start again and Cancel. Keep partial data until the user chooses. yt-dlp's downloader code shows no ETag/If-Range check, and matching ID and size lowers the risk but doesn't prove the data is identical.
+6. Optional auto-retry, off by default (switch on the Settings page), network/timeout only: after 15 s, 30 s, 1, 2 and 5 min, then stay paused. Countdown with "Retry now"; Pause/Cancel stop it. Existing short retries stay. No separate connectivity checks; never for sign-in, bot-check or rate-limit errors.
+7. Short warnings with a "See more" / "See less" text link; the IP risk stays visible when collapsed. For both the Direct and auto-retry warnings.
+
+Implementation:
+- `app/core/retry.py` (countdown), `app/infra/pending.py` (saved download: `%LOCALAPPDATA%\VideoDownloader\pending.json`), `app/engine/hidden.py`, `app/ui/widgets/short_warning.py`
+- yt-dlp reports chosen stream IDs and sizes before data arrives; resume reads the details again, checks them, then asks for exactly those IDs
+- A new download deletes leftover partial files for the same link, type and quality
+- A change of connection while paused discards old video details
+- The countdown freezes while the Cancel question is open
+- Windows connection messages and missing fragments after a lost connection now count as network errors
+
+## Resume tests (local server first; see "Local merge test")
+1. Settings: auto-retry is off; "See more" / "See less" works there and under Direct.
+2. Turn auto-retry on. Video link, Direct, local link, Get details. Stop the server (Ctrl+C), then Download. A countdown should appear (allow about 2 minutes).
+3. Press Pause (countdown stops) and Cancel then No (still paused). `.incomplete` is hidden in File Explorer.
+4. Close the app, start the server, reopen: paused, Direct warning visible, connection can be changed (change and change back), and the server logs no request.
+5. Resume: finishes and plays.
+6. New name, same steps; during the countdown start the server and click "Retry now": finishes.
+7. New name, stop at a paused state, then regenerate the video with one video quality (command below), start the server, Resume: "can't be resumed" with See more, Resume, Start again, Cancel. Start again finishes.
+8. Larger permitted video over the internet (auto-retry off): Pause midway, close, reopen, Resume; it continues from the saved size and plays.
+
+Command for test 7 (in `$env:TEMP\vdtest`, with `$ffmpeg` set as in the merge test):
+
+    & $ffmpeg -y -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 20 -map 0:v -map 1:a -c:v libx264 -pix_fmt yuv420p -b:v 1500k -g 60 -c:a aac -b:a 128k -adaptation_sets "id=0,streams=v id=1,streams=a" -f dash manifest.mpd
+
+## Milestone 5: Downloads page and queue (direction agreed; design to be detailed later)
+- The app opens on the Downloads page: finished, paused, pending and active downloads; progress bar only for unfinished ones
+- "New download" at the top opens the current screens (source, link, options); after Download (and Rename/Overwrite if needed), return to Downloads with the new item
+- Pause, Resume and Cancel move to the Downloads page (they stay on the current page in M4)
+- Also: Open file, Show in folder, Remove from list (keeps the file), Delete file (separate, with confirmation), Clear history
+- Saved as app data (not cache), on this PC only; option to turn history off
+- SQLite; one download at a time
+- To solve: check for an existing file before the item is added (today it is found only after Download starts; for audio only, after downloading)
+- Later order: M6 playlists; M7 log viewer, settings, yt-dlp updates, polish; M8 packaging; M9 future features
 
 ## Source and page design (approved)
 - "Source" dropdown at the top of Download: Video link, YouTube; more later (e.g. courses, series)
@@ -233,7 +272,7 @@ Leave that window open. In a second terminal, start the app: source "Video link"
 Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matched same-named folders inside `app`; they are now limited to the project root.
 - Log redaction is a safety net: review logs before sharing (e.g. other sites may put tokens in URL paths).
 - Error categories rely on yt-dlp's message wording, which can change.
-- A link to both a video and a playlist currently reads only the video; the choice prompt comes in Milestone 5.
+- A link to both a video and a playlist currently reads only the video; the choice prompt comes in Milestone 6.
 - YouTube bot check (2026-11-27). A verbose run reached YouTube and still got `LOGIN_REQUIRED`, with tools and Deno detected. Network reputation is a possible cause, not confirmed.
 - Using account cookies with yt-dlp risks a temporary or permanent account ban. Never commit or share cookies or unreviewed verbose output.
 - `youtube:skip=hls` hides HLS-only formats (e.g. some live streams).
@@ -244,7 +283,13 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 - Different types can produce the same file name; the app then asks to rename or overwrite.
 - Audio only: an existing file is detected only after the audio has been downloaded, so choosing Overwrite downloads it again.
 - Custom names replace `%` and `$` with `_`; folders containing them are rejected.
-- Resume has only had basic testing; the app does not yet show whether a download resumed. Waiting for the connection and a saved queue come in Milestone 4.
+- Resume checks stream IDs, plus exact sizes only when the site reports them. Streaming manifests report none, so changed content with the same ID wouldn't be noticed.
+- If yt-dlp can't use the checked details and reads the link again itself, sizes aren't rechecked (the same IDs are still required).
+- If the app is force-closed or crashes, yt-dlp might keep running; end it in Task Manager before resuming (not tested).
+- A restored download shows no progress figures until it resumes.
+- Each automatic retry includes the quick second attempt, so it can contact the site more than once.
+- Automatic retries are not renewed until the user acts, even if some data was downloaded in between.
+- The command-line tool still continues partial files without checking streams.
 
 ## 12. Decision log
 | Date | Decision |
@@ -271,3 +316,6 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-11-28 | Audio-only downloads use a staging folder to protect existing files; partial files separated by type and quality |
 | 2026-11-28 | FFmpeg merging is tested with a locally generated stream |
 | 2026-11-28 | When no size is given, estimate it from bitrate x duration; the Download page scrolls and wrapped text keeps its height |
+| 2026-11-29 | Hidden partial-files folder; manual connection change while paused; resume only with matching streams; auto-retry times; "See more" warnings |
+| 2026-11-29 | M5 becomes the Downloads page (home screen) and queue; playlists and later milestones move down one |
+| 2026-11-29 | New downloads delete leftover partial files; countdown freezes during the Cancel question |

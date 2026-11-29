@@ -23,9 +23,11 @@ from app.core.models import (
     DownloadResult,
     FormatInfo,
     Progress,
+    StreamPin,
     VideoInfo,
 )
-from app.engine.errors import EngineError, ErrorKind, classify
+from app.engine.errors import EngineError, ErrorKind, classify, classify_download
+from app.engine.hidden import hide_folder
 from app.engine.process import (
     ProcessResult,
     ProcessStopped,
@@ -49,6 +51,8 @@ STAGING_DIR = "finished"
 
 _PROGRESS = "PROGRESS|"
 _FINAL = "FINALPATH|"
+_MERGED = "CHOSENPARTS|"   # the parts of a video+audio download
+_SINGLE = "CHOSEN|"        # the chosen format as a whole
 _BLOCKED_MOVE = re.compile(r'out of temporary directory since "(.+)" already exists')
 
 # Called with (command, timeout[, stop]) and (command, on_line, timeout[, stop]).
@@ -149,6 +153,9 @@ class YtDlpEngine:
             f"download:{_PROGRESS}%(progress.downloaded_bytes)s|"
             "%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|"
             "%(progress.speed)s|%(progress.eta)s",
+            # Printed before any data arrives. Only IDs and sizes: no addresses.
+            "--print", f"before_dl:{_MERGED}%(requested_formats.:.{{format_id,filesize}})j",
+            "--print", f"before_dl:{_SINGLE}%(.{{format_id,filesize}})j",
             "--print", f"after_move:{_FINAL}%(filepath)s",
             "--no-simulate",         # --print must not turn this into a dry run
             "--no-quiet",
@@ -163,11 +170,18 @@ class YtDlpEngine:
         on_status: Callable[[str], None] = lambda message: None,
         stop: threading.Event | None = None,
         info_json: str | None = None,
+        on_streams: Callable[[tuple[StreamPin, ...]], None] = lambda pins: None,
+        resume: bool = False,
+        fresh: bool = False,
     ) -> DownloadResult:
         """Download one video. Raises EngineError, or ProcessStopped.
 
         info_json (VideoInfo.raw_json) lets the first attempt reuse details that
         were just read, instead of asking the website for them again.
+
+        on_streams reports the streams yt-dlp chose. A request that already has
+        streams only continues if the website still offers exactly those.
+        fresh means a new download: leftover partial data is deleted, not continued.
         """
         request = _normalize(request)
         if request.name is not None and not sanitize_filename(request.name):
@@ -182,22 +196,49 @@ class YtDlpEngine:
             log.exception("Could not create the download folder")
             raise EngineError(ErrorKind.FILE_PROBLEM, str(exc)) from exc
 
-        url_command = self.build_download_command(request)
+        if resume and not request.streams and has_partial_data(request):
+            log.warning("Partial files exist, but not which streams made them")
+            raise EngineError(ErrorKind.CANT_RESUME)
+        if fresh and has_partial_data(request) and not self.discard_partial(request):
+            raise EngineError(
+                ErrorKind.FILE_PROBLEM,
+                "Old partial files couldn't be deleted. Close any program using "
+                "them.")
+        _make_hidden_folder(request.folder / INCOMPLETE_DIR)
+
+        def remember(pins: tuple[StreamPin, ...]) -> None:
+            nonlocal request
+            if not request.streams:
+                # A retry must continue with these, not choose again.
+                request = replace(request, streams=pins)
+                on_streams(pins)
+
         for attempt in range(1, MAX_ATTEMPTS + 1):
             log.info("Download attempt %d (%s, %s, max quality %s): %s",
                      attempt, request.connection.value, request.mode.value,
                      request.max_quality, request.url)
             saved_info: Path | None = None
-            command = url_command
+            # Later attempts read the details again: media URLs can expire.
+            details = info_json if attempt == 1 else None
             try:
-                if info_json and attempt == 1:
-                    # Later attempts use the link again: media URLs can expire.
-                    saved_info = _write_temp_json(info_json)
-                    command = [*url_command[:-2], "--load-info-json", str(saved_info)]
-                result = self._download_once(command, on_progress, on_status, stop)
+                if request.streams:
+                    if details is None:
+                        on_status("Checking that the same streams are available...")
+                        details = self.get_video_info(
+                            request.url, request.connection, stop,
+                            request.extra_args).raw_json
+                    check_streams(details, request.streams)
+                command = self.build_download_command(request)
+                if details:
+                    saved_info = _write_temp_json(details)
+                    command = [*command[:-2], "--load-info-json", str(saved_info)]
+                result = self._download_once(
+                    command, on_progress, on_status, stop, remember)
                 if _is_staged(request):
                     result = _deliver(request, result)
             except EngineError as exc:
+                if request.streams and exc.kind is ErrorKind.FORMAT_UNAVAILABLE:
+                    raise EngineError(ErrorKind.CANT_RESUME, exc.detail) from exc
                 if exc.kind not in RETRYABLE or attempt == MAX_ATTEMPTS:
                     raise
                 log.warning("Temporary failure (%s); retrying", exc.kind.name)
@@ -237,7 +278,9 @@ class YtDlpEngine:
         on_progress: Callable[[Progress], None],
         on_status: Callable[[str], None],
         stop: threading.Event | None,
+        on_streams: Callable[[tuple[StreamPin, ...]], None],
     ) -> DownloadResult:
+        merged = False
         final_path: Path | None = None
         already_existed = False
         staged_path: Path | None = None
@@ -248,7 +291,7 @@ class YtDlpEngine:
 
         def handle(line: str) -> None:
             nonlocal final_path, already_existed, is_playlist, staged_path
-            nonlocal blocked_move
+            nonlocal blocked_move, merged
             if line.startswith(_PROGRESS):
                 progress = parse_progress(line)
                 if progress is not None:
@@ -256,6 +299,17 @@ class YtDlpEngine:
                 return
             if line.startswith(_FINAL):
                 final_path = Path(line.removeprefix(_FINAL))
+                return
+            if line.startswith(_MERGED):
+                pins = parse_streams(line.removeprefix(_MERGED))
+                if pins:
+                    merged = True
+                    on_streams(pins)
+                return
+            if line.startswith(_SINGLE):
+                pins = parse_streams(line.removeprefix(_SINGLE))
+                if pins and not merged:
+                    on_streams(pins)
                 return
             recent.append(line)
             blocked = _BLOCKED_MOVE.search(line)
@@ -299,7 +353,7 @@ class YtDlpEngine:
 
         output = "\n".join(recent)
         if returncode != 0:
-            kind = classify("\n".join(errors) or output)
+            kind = classify_download("\n".join(errors), output)
             log.error("Download failed (exit %s, %s):\n%s",
                       returncode, kind.name, output)
             raise EngineError(kind, errors[-1] if errors else "")
@@ -361,6 +415,11 @@ class YtDlpEngine:
 def _format_args(request: DownloadRequest) -> list[str]:
     """Which streams to download. yt-dlp's own ranking puts the original audio
     language first when the site says which one it is."""
+    if request.streams:  # continue with exactly what was started
+        args = ["--format", "+".join(p.format_id for p in request.streams)]
+        if request.mode is DownloadMode.AUDIO_ONLY:
+            args.append("--extract-audio")
+        return args
     if request.mode is DownloadMode.AUDIO_ONLY:
         # -x keeps the source's audio codec (copying it out of a video if needed).
         return ["--format", "ba/b", "--extract-audio"]
@@ -370,6 +429,57 @@ def _format_args(request: DownloadRequest) -> list[str]:
         # Prefer the best quality up to this; else the smallest available.
         args += ["--format-sort", f"res:{request.max_quality}"]
     return args
+
+
+def parse_streams(text: str) -> tuple[StreamPin, ...]:
+    """Read the chosen-stream lines: one JSON object, or a list of them."""
+    try:
+        data = json.loads(text)
+    except ValueError:  # yt-dlp writes "NA" when there is nothing to report
+        return ()
+    items = data if isinstance(data, list) else [data]
+    pins = []
+    for item in items:
+        if not isinstance(item, dict) or not item.get("format_id"):
+            return ()
+        pins.append(StreamPin(str(item["format_id"]), item.get("filesize")))
+    return tuple(pins)
+
+
+def check_streams(info_json: str, pins: tuple[StreamPin, ...]) -> None:
+    """Raise CANT_RESUME unless every started stream is still offered, with the
+    same exact size where both are known. This lowers the risk of joining data
+    from different files; it can't prove the data is identical."""
+    try:
+        data = json.loads(info_json)
+        formats = {str(f.get("format_id")): f
+                   for f in data.get("formats") or [data]}
+    except (ValueError, AttributeError) as exc:
+        raise EngineError(ErrorKind.TOOL_PROBLEM, "Unreadable output") from exc
+    for pin in pins:
+        found = formats.get(pin.format_id)
+        if found is None:
+            log.warning("Stream %s is no longer offered", pin.format_id)
+            raise EngineError(ErrorKind.CANT_RESUME)
+        size = found.get("filesize")
+        if pin.size and size and size != pin.size:
+            log.warning("Stream %s changed size: %s, was %s",
+                        pin.format_id, size, pin.size)
+            raise EngineError(ErrorKind.CANT_RESUME)
+
+
+def has_partial_data(request: DownloadRequest) -> bool:
+    folder = partial_dir(request)
+    return folder.is_dir() and any(p.is_file() for p in folder.rglob("*"))
+
+
+def _make_hidden_folder(folder: Path) -> None:
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        log.exception("Could not create the partial-files folder")
+        raise EngineError(ErrorKind.FILE_PROBLEM, str(exc)) from exc
+    hide_folder(folder)
 
 
 def _normalize(request: DownloadRequest) -> DownloadRequest:

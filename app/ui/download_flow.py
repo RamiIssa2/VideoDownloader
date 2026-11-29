@@ -9,7 +9,7 @@ It talks to the DownloadSession, never to yt-dlp directly.
 from enum import Enum
 from pathlib import Path
 
-from PySide6.QtCore import Signal, Slot
+from PySide6.QtCore import QTimer, Signal, Slot
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
@@ -21,7 +21,8 @@ from PySide6.QtWidgets import (
 
 from app.core.filenames import sanitize_filename
 from app.core.formatting import describe_video
-from app.core.models import ConnectionMode, Progress
+from app.core.models import ConnectionMode, PendingDownload, Progress
+from app.core.retry import AutoRetry
 from app.core.session import DownloadSession, OutcomeKind, Report, State
 from app.engine.errors import ErrorKind
 from app.infra.settings import Settings
@@ -34,6 +35,7 @@ from app.ui.widgets.destination import DestinationForm
 from app.ui.widgets.format_options import FormatOptions
 from app.ui.widgets.link_bar import LinkBar
 from app.ui.widgets.progress_panel import ProgressPanel
+from app.ui.widgets.short_warning import ShortWarning
 
 
 class Stage(Enum):
@@ -60,6 +62,14 @@ class DownloadFlowPage(QWidget):
         self._done = False
         self._pausing = False
         self._declined_link: str | None = None
+        self._cant_resume = False
+        self._asking = False  # a question is open: don't retry behind it
+
+        self._retry = AutoRetry()
+        self._retry_message = ""  # the error that led to the countdown
+        self._retry_timer = QTimer(self)
+        self._retry_timer.setInterval(1000)
+        self._retry_timer.timeout.connect(self._on_retry_tick)
 
         self._runner = JobRunner(self)
         self._runner.progress.connect(self._on_progress)
@@ -101,14 +111,27 @@ class DownloadFlowPage(QWidget):
         self.cancel_button = QPushButton(self.tr("Cancel"))
         self.new_button = QPushButton(self.tr("New download"))
         self.new_button.setObjectName("primary")
+        self.retry_button = QPushButton(self.tr("Retry now"))
+        self.start_again_button = QPushButton(self.tr("Start again"))
         self.action_row = QWidget()
         actions = QHBoxLayout(self.action_row)
         actions.setContentsMargins(0, 0, 0, 0)
         actions.setSpacing(10)
-        for button in (self.download_button, self.pause_button,
+        for button in (self.download_button, self.retry_button,
+                       self.pause_button, self.start_again_button,
                        self.cancel_button, self.new_button):
             actions.addWidget(button)
         actions.addStretch(1)
+
+        self.cant_resume = ShortWarning(
+            self.tr(ErrorKind.CANT_RESUME.value),
+            self.tr(
+                "The site no longer offers the same video or audio data that this "
+                "download started with, or the app has no record of it. Adding to "
+                "the saved part could damage the file.\n\n"
+                "You can try another connection in Advanced settings and click "
+                "Resume. The saved part is kept until you click Start again or "
+                "Cancel; both delete it."))
 
         self.progress = ProgressPanel()
         self.status = plain_label()
@@ -127,6 +150,8 @@ class DownloadFlowPage(QWidget):
         self.pause_button.clicked.connect(self._pause_or_resume)
         self.cancel_button.clicked.connect(self._cancel_download)
         self.new_button.clicked.connect(self._new_download)
+        self.retry_button.clicked.connect(self._retry_now)
+        self.start_again_button.clicked.connect(lambda: self._start_again())
 
     # ----- stages -----
 
@@ -135,8 +160,10 @@ class DownloadFlowPage(QWidget):
         state = self._session.state
         if state in (State.DOWNLOADING, State.PAUSED):
             return Stage.DOWNLOADING
+        if self._done and state in (State.IDLE, State.READY):
+            return Stage.DONE  # a restored download has no details to go back to
         if state is State.READY:
-            return Stage.DONE if self._done else Stage.OPTIONS
+            return Stage.OPTIONS
         return Stage.LINK
 
     @property
@@ -151,14 +178,17 @@ class DownloadFlowPage(QWidget):
         fetching = state is State.FETCHING
         idle = state in (State.IDLE, State.READY)
 
-        for widget in (self.link_bar.link, self.advanced.connection):
-            widget.setEnabled(idle)
+        self.link_bar.link.setEnabled(idle)
+        # While paused, the user (and only the user) may change the connection.
+        self.advanced.connection.setEnabled(idle or state is State.PAUSED)
         self.link_bar.fetch.setEnabled(
             idle and bool(self.link_bar.link.text().strip()))
         self.link_bar.cancel_fetch.setVisible(fetching)
 
         self.video_info.setVisible(stage is not Stage.LINK)
-        self.format_options.setVisible(stage is not Stage.LINK)
+        # A restored download has no details, so there is nothing to choose.
+        self.format_options.setVisible(
+            stage is not Stage.LINK and self._session.info is not None)
         self.format_options.set_choosable(stage is Stage.OPTIONS)
         self.destination.setVisible(stage is not Stage.LINK)
         for widget in (self.destination.name, self.destination.browse):
@@ -170,8 +200,13 @@ class DownloadFlowPage(QWidget):
         self.cancel_button.setVisible(stage is Stage.DOWNLOADING)
         self.new_button.setVisible(stage is Stage.DONE)
         paused = state is State.PAUSED
+        waiting = self._retry.waiting
         self.pause_button.setText(
-            self.tr("Resume") if paused else self.tr("Pause"))
+            self.tr("Resume") if paused and not waiting else self.tr("Pause"))
+        self.retry_button.setVisible(paused and waiting)
+        stuck = paused and self._cant_resume
+        self.cant_resume.setVisible(stuck)
+        self.start_again_button.setVisible(stuck)
         self.pause_button.setEnabled(not self._pausing)
         self.cancel_button.setEnabled(not self._pausing)
 
@@ -182,6 +217,8 @@ class DownloadFlowPage(QWidget):
     def _back_to_link_stage(self) -> None:
         self._session.invalidate()
         self._done = False
+        self._cant_resume = False
+        self._stop_retrying(reset=True)
         self.video_title.setText("")
         self.video_details.setText("")
         self.destination.name.clear()
@@ -195,6 +232,26 @@ class DownloadFlowPage(QWidget):
     def set_link(self, link: str) -> None:
         self.link_bar.link.setText(link)
 
+    def restore(self, pending: PendingDownload) -> None:
+        """Show the download saved by an earlier run, paused. Requests nothing."""
+        request = pending.request
+        self.set_link(request.url)
+        self.advanced.set_mode(request.connection)
+        if request.connection is ConnectionMode.DIRECT:
+            self.advanced.show_section()  # so the warning is in view
+        self._session.restore(pending)
+        self.video_title.setText(pending.title)
+        kind = request.mode.value.capitalize()
+        if request.max_quality is not None and request.mode.name != "AUDIO_ONLY":
+            kind += self.tr(", up to {}p").format(request.max_quality)
+        self.video_details.setText(kind)
+        self.destination.folder.setText(str(request.folder))
+        self.destination.name.setText(request.name or "")
+        self.status.setText(self.tr(
+            "This download wasn't finished. Nothing is requested until you "
+            "click Resume."))
+        self._update_view()
+
     def _set_notice(self, text: str) -> None:
         self.notice.setText(text)
         self.notice.setVisible(bool(text))
@@ -203,14 +260,20 @@ class DownloadFlowPage(QWidget):
 
     def _on_link_changed(self) -> None:
         self._declined_link = None
-        if self._session.state is State.READY:
+        if self._session.state is State.READY or self._done:
             self._back_to_link_stage()
         self.status.setText("")
         self._update_view()
 
     def _on_connection_changed(self) -> None:
         self._set_notice("")
-        if self._session.state is State.READY:
+        if self._session.state is State.PAUSED:
+            # A countdown must not continue over a connection just changed.
+            self._stop_retrying(reset=True)
+            self._session.set_connection(self.advanced.mode())
+            self.status.setText(
+                self.tr("Connection changed. Click Resume to continue."))
+        elif self._session.state is State.READY:
             # Media addresses can depend on the connection used to read them.
             self._back_to_link_stage()
             self.status.setText(
@@ -269,6 +332,7 @@ class DownloadFlowPage(QWidget):
         if typed and not sanitize_filename(typed):
             self.status.setText(self.tr("That file name can't be used."))
             return
+        self._stop_retrying(reset=True)
         job = self._session.begin_download(
             Path(self.destination.folder.text()), typed or None,
             self._runner.progress.emit, self._runner.status.emit,
@@ -279,6 +343,7 @@ class DownloadFlowPage(QWidget):
 
     def _run_download(self, job, message: str) -> None:
         self._pausing = False
+        self._cant_resume = False
         self.status.setText(message)
         self.progress.set_busy()
         self._update_view()
@@ -293,12 +358,48 @@ class DownloadFlowPage(QWidget):
             self.status.setText(self.tr("Pausing..."))
             self._update_view()
         elif self._session.state is State.PAUSED:
-            job = self._session.begin_resume(
-                self._runner.progress.emit, self._runner.status.emit)
-            self._run_download(job, self.tr("Resuming..."))
+            if self._retry.waiting:  # the button reads "Pause": stop counting
+                self._stop_retrying(reset=True)
+                self.status.setText(self.tr(
+                    "Paused. Automatic retry stopped. Click Resume to continue."))
+                self._update_view()
+            else:
+                self._retry.reset()
+                self._resume()
+
+    def _resume(self) -> None:
+        job = self._session.begin_resume(
+            self._runner.progress.emit, self._runner.status.emit)
+        self._run_download(job, self.tr("Resuming..."))
+
+    def _start_again(self, overwrite: bool = False) -> None:
+        if self._session.request is None:
+            return
+        self._stop_retrying(reset=True)
+        job = self._session.begin_again(
+            self._runner.progress.emit, self._runner.status.emit,
+            overwrite=overwrite)
+        if job is None:
+            self.status.setText(self.tr(
+                "The old partial files couldn't be deleted. Close any program "
+                "using them, then try again."))
+            return
+        self._done = False
+        self.progress.reset()
+        self._run_download(job, self.tr("Starting again..."))
 
     def _cancel_download(self) -> None:
-        if not self._ask_cancel():
+        if self._retry.waiting:
+            # No retry may start while the question is open.
+            self._stop_retrying()
+            self.status.setText(self.tr("Paused. Automatic retry stopped."))
+            self._update_view()
+        self._asking = True
+        try:
+            confirmed = self._ask_cancel()
+        finally:
+            self._asking = False
+        if not confirmed:
             return
         # The download may have finished or paused while the question was open.
         if self._session.state is State.DOWNLOADING:
@@ -306,10 +407,61 @@ class DownloadFlowPage(QWidget):
             self._session.cancel()
             self.status.setText(self.tr("Cancelling..."))
         elif self._session.state is State.PAUSED:
+            self._stop_retrying(reset=True)
             cleaned = self._session.cancel()
+            self._cant_resume = False
             self.progress.reset()
             self._show_cancelled(cleaned)
         self._update_view()
+
+    # ----- automatic retry -----
+
+    def _maybe_schedule_retry(self, error) -> None:
+        """After a failed download, start the countdown if the user asked for it."""
+        if (not self._settings.auto_retry
+                or self._session.state is not State.PAUSED
+                or error is None
+                or error.kind not in (ErrorKind.NETWORK, ErrorKind.TIMEOUT)):
+            return
+        self._retry_message = self.status.text()
+        if self._retry.schedule():
+            self._show_countdown()
+            self._retry_timer.start()
+        else:
+            self.status.setText(self._retry_message + "\n" + self.tr(
+                "All automatic retries were used. The download stays paused."))
+
+    def _show_countdown(self) -> None:
+        self.status.setText(self._retry_message + "\n" + self.tr(
+            "Automatic retry {} of {} in {} s.").format(
+                self._retry.attempt, self._retry.total, self._retry.remaining))
+
+    def _on_retry_tick(self) -> None:
+        if self._asking:
+            return
+        if not self._retry.waiting or self._session.state is not State.PAUSED:
+            self._stop_retrying()
+        elif not self._settings.auto_retry:  # turned off during the countdown
+            self._stop_retrying(reset=True)
+            self.status.setText(self._retry_message)
+            self._update_view()
+        elif self._retry.tick():
+            self._retry_timer.stop()
+            self._resume()
+        else:
+            self._show_countdown()
+
+    def _retry_now(self) -> None:
+        if self._retry.waiting and self._session.state is State.PAUSED:
+            self._stop_retrying()  # this retry still counts
+            self._resume()
+
+    def _stop_retrying(self, reset: bool = False) -> None:
+        self._retry_timer.stop()
+        if reset:
+            self._retry.reset()
+        else:
+            self._retry.stop()
 
     def _show_cancelled(self, cleaned: bool) -> None:
         self.status.setText(
@@ -351,6 +503,10 @@ class DownloadFlowPage(QWidget):
             self._update_view()
             return
         existing = self._show_download_report(report)
+        if outcome.kind is OutcomeKind.FAILED and not report.cancelled:
+            self._maybe_schedule_retry(outcome.error)
+        if self._session.state is not State.PAUSED:
+            self._retry.reset()
         self._update_view()
         if existing is not None:
             self._resolve_existing_file(existing)
@@ -392,13 +548,24 @@ class DownloadFlowPage(QWidget):
             self.progress.freeze()
             self.status.setText(
                 self.tr("Paused. Click Resume to continue, or Cancel."))
+        elif outcome.error.kind is ErrorKind.CANT_RESUME:
+            self.progress.freeze()
+            self._cant_resume = True  # explained by the cant_resume box
+            self.status.setText("")
         else:
             self.progress.freeze()
             self._show_error(outcome.error)
         return None
 
     def _resolve_existing_file(self, result) -> None:
-        if self._ask_overwrite(result.path):
+        overwrite = self._ask_overwrite(result.path)
+        if self._session.info is None:  # a restored download: no options shown
+            if overwrite:
+                self._start_again(overwrite=True)
+            else:
+                self.status.setText(self.tr(
+                    "Click Get details, then change the file name."))
+        elif overwrite:
             self._start_download(overwrite=True)
         else:
             self.destination.name.setFocus()
@@ -462,6 +629,7 @@ class DownloadFlowPage(QWidget):
 
     def shutdown(self) -> None:
         """Stop background work before the app closes. Partial files are kept."""
+        self._stop_retrying()
         if self._session.state is State.FETCHING:
             self._session.cancel()
         elif self._session.state is State.DOWNLOADING:

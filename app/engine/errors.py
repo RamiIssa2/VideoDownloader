@@ -13,6 +13,8 @@ class ErrorKind(Enum):
     UNAVAILABLE = "This video isn't available."
     FORMAT_UNAVAILABLE = ("That type or quality isn't available now. Cancel, then "
                           "get the details again.")
+    CANT_RESUME = ("This download can't be resumed. It needs to start again from "
+                   "the beginning.")
     DRM = "This content is copy-protected (DRM) and can't be downloaded."
     PLAYLIST = "This is a playlist link. Playlists aren't supported yet."
     TOOL_MISSING = "A required tool is missing from the tools folder."
@@ -53,8 +55,23 @@ _PATTERNS: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
                          "connection aborted", "network is unreachable",
                          "transporterror", "unable to connect",
                          "remote end closed connection", "ssl:",
-                         "more expected")),
+                         "more expected",
+                         # Windows' wording for lost or refused connections
+                         "actively refused", "unreachable", "forcibly closed",
+                         "failed to establish a new connection")),
 )
+
+
+def classify_download(errors: str, output: str) -> ErrorKind:
+    """Classify a failed download from its error lines and recent output."""
+    kind = classify(errors or output)
+    if kind is ErrorKind.UNKNOWN and "unable to continue" in errors.lower():
+        # A missing fragment: the cause is only in the earlier retry messages.
+        causes = "\n".join(s for s in output.splitlines() if "Got error:" in s)
+        cause = classify(causes)
+        if cause in (ErrorKind.NETWORK, ErrorKind.TIMEOUT):
+            return cause
+    return kind
 
 
 def classify(error_text: str) -> ErrorKind:

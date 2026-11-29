@@ -22,6 +22,7 @@ class YouTubePage(DownloadFlowPage):
         layout.addWidget(self.video_info)
         layout.addWidget(self.format_options)
         layout.addWidget(self.destination)
+        layout.addWidget(self.cant_resume)
         layout.addWidget(self.action_row)
         layout.addWidget(self.progress)
         layout.addWidget(self.status)
@@ -38,9 +39,8 @@ class YouTubePage(DownloadFlowPage):
                 and self._session.state is State.IDLE):
             self.advanced.set_mode(ConnectionMode.DIRECT)
             self._set_notice(self.tr(
-                "Direct is selected because you chose to remember it for YouTube. "
-                "Your own IP address may be visible. You can change this in "
-                "Advanced settings."))
+                "Direct is selected (remembered for YouTube). It may expose your "
+                "own IP address."))
 
     def _on_remember_toggled(self, checked: bool) -> None:
         self._settings.youtube_remember_direct = checked

@@ -59,6 +59,15 @@ class Settings:
         self._write("last_source", source_id)
 
     @property
+    def auto_retry(self) -> bool:
+        # Off unless explicitly turned on.
+        return self._read().get("auto_retry") is True
+
+    @auto_retry.setter
+    def auto_retry(self, enabled: bool) -> None:
+        self._write("auto_retry", bool(enabled))
+
+    @property
     def youtube_remember_direct(self) -> bool:
         # Only an explicit true turns it on.
         return self._read().get("youtube_remember_direct") is True

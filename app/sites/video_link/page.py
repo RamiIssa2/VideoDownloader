@@ -15,6 +15,7 @@ class VideoLinkPage(DownloadFlowPage):
         layout.addWidget(self.video_info)
         layout.addWidget(self.format_options)
         layout.addWidget(self.destination)
+        layout.addWidget(self.cant_resume)
         layout.addWidget(self.action_row)
         layout.addWidget(self.progress)
         layout.addWidget(self.status)

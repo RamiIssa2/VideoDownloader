@@ -22,7 +22,9 @@ _TIP_MILLISECONDS = 5000
 
 
 class DownloadArea(QWidget):
-    def __init__(self, engine: YtDlpEngine, settings: Settings) -> None:
+    def __init__(
+        self, engine: YtDlpEngine, settings: Settings, store=None
+    ) -> None:
         super().__init__()
         self._settings = settings
         layout = QVBoxLayout(self)
@@ -53,7 +55,8 @@ class DownloadArea(QWidget):
         self.pages = {}
         for source in SOURCES:
             # Each page has its own session, so it keeps its own contents.
-            session = DownloadSession(engine, extra_args=source.ytdlp_args)
+            session = DownloadSession(engine, extra_args=source.ytdlp_args,
+                                      store=store, source_id=source.id)
             page = PAGE_CLASSES[source.id](source, session, settings)
             page.lock_changed.connect(self._update_lock)
             page.switch_requested.connect(self._switch_with_link)
@@ -71,6 +74,11 @@ class DownloadArea(QWidget):
         self._tip_timer.timeout.connect(self.tip.hide)
 
         start = get_source(settings.last_source).id
+        pending = store.load() if store is not None else None
+        if pending is not None and pending.source_id in self.pages:
+            # Restore before showing the page, so nothing changes its connection.
+            self.pages[pending.source_id].restore(pending)
+            start = pending.source_id
         self.selector.setCurrentIndex(
             [s.id for s in SOURCES].index(start))
         self.selector.currentIndexChanged.connect(self._on_source_changed)

@@ -13,7 +13,8 @@ from app.engine.ytdlp import REQUIRED_TOOLS, YtDlpEngine, partial_dir
 from app.infra.settings import Settings
 
 URL = "https://example.com/v?v=1"
-INFO = json.dumps({"id": "1", "title": "Title", "formats": []})
+INFO = json.dumps({"id": "1", "title": "Title", "formats": [{"format_id": "22"}]})
+CHOSEN = 'CHOSEN|{"format_id": "22"}'
 DONE = ["FINALPATH|C:/x/a.mp4"]
 
 
@@ -37,6 +38,8 @@ class Fake:
             path = Path(command[command.index("--load-info-json") + 1])
             self.saved_info.append((path, path.read_text(encoding="utf-8")))
         action = self.script.pop(0)
+        on_line("CHOSENPARTS|NA")     # like yt-dlp: before any data arrives
+        on_line(CHOSEN)
         temp = next(a for a in command if a.startswith("temp:"))[5:]
         Path(temp).mkdir(parents=True, exist_ok=True)
         part = Path(temp) / "a.part"
@@ -126,7 +129,10 @@ def test_stop_keeps_partial_files_and_resume_uses_the_link(setup):
     first_request = session.request
     session.finish(resume(session)())
     assert session.request == first_request
-    assert fake.commands[1][-2:] == ["--", URL]
+    # Resume reads the details again and asks for exactly the same stream.
+    command = fake.commands[1]
+    assert command[command.index("--format") + 1] == "22"
+    assert "--load-info-json" in command and "--format-sort" not in command
     assert session.state is State.READY
 
 
@@ -160,12 +166,18 @@ def test_network_retry_does_not_reuse_saved_details(setup):
     session, fake, folder, _ = setup
     fetch(session)
     fake.script = [(1, ["ERROR: Read timed out"]), (0, DONE)]
+    reads = []
+    original = session._engine._runner
+    session._engine._runner = lambda *a: reads.append(a) or original(*a)
     job = start(session, folder)
     # No real waiting in the test: the stop event's wait returns "not stopped".
     session._stop.wait = lambda timeout=None: False
     session.finish(job())
     assert "--load-info-json" in fake.commands[0]
-    assert fake.commands[1][-1] == URL
+    # The details are read afresh, and the same stream is requested again.
+    assert len(reads) == 1
+    assert fake.commands[1][fake.commands[1].index("--format") + 1] == "22"
+    assert fake.saved_info[0][0] != fake.saved_info[1][0]
 
 
 def test_finishing_before_cancel_takes_effect_keeps_the_file(setup):

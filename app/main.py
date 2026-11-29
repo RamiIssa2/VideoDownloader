@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QApplication
 
 from app.engine.ytdlp import YtDlpEngine
 from app.infra.logging_setup import setup_logging
+from app.infra.pending import PendingStore
 from app.infra.paths import LOGS_DIR, TOOLS_DIR
 from app.infra.settings import Settings, default_settings_file
 from app.ui.main_window import MainWindow
@@ -28,7 +29,9 @@ def main() -> int:
     app.setApplicationName("Video Downloader")
     apply_theme(app)
 
-    window = MainWindow(YtDlpEngine(TOOLS_DIR), Settings(default_settings_file()))
+    settings_file = default_settings_file()
+    window = MainWindow(YtDlpEngine(TOOLS_DIR), Settings(settings_file),
+                        PendingStore(settings_file.with_name("pending.json")))
     window.show()
 
     return app.exec()

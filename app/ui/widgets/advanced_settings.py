@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.models import ConnectionMode
-from app.ui.widgets.common import plain_label
+from app.ui.widgets.short_warning import ShortWarning
 
 
 class AdvancedSettings(QWidget):
@@ -36,13 +36,15 @@ class AdvancedSettings(QWidget):
             self.tr("System proxy"), ConnectionMode.SYSTEM_PROXY.value)
         self.connection.addItem(self.tr("Direct"), ConnectionMode.DIRECT.value)
         self.form.addRow(self.tr("Connection"), self.connection)
-        self.warning = plain_label("warning")
-        self.warning.setText(self.tr(
-            "Direct skips the system proxy. Websites and your internet provider "
-            "may see your own IP address. Use it only if that is safe for you."
-            "\n\nIf System proxy doesn't work, check whether a VPN is on; turning "
-            "it off may help. Without it, even System proxy may show your own IP "
-            "address, so turn it off only if that is safe for you."))
+        self.warning = ShortWarning(
+            self.tr("Direct may expose your own IP address."),
+            self.tr(
+                "Direct skips the system proxy, so websites and your internet "
+                "provider may see your own IP address. Use it only if that is "
+                "safe for you.\n\n"
+                "If System proxy doesn't work, check whether a VPN is on; turning "
+                "it off may help. Without it, even System proxy may show your own "
+                "IP address, so turn it off only if that is safe for you."))
         self.form.addRow(self.warning)
         layout.addWidget(self._body)
 
@@ -59,6 +61,10 @@ class AdvancedSettings(QWidget):
         self.connection.setCurrentIndex(
             1 if mode is ConnectionMode.DIRECT else 0)
 
+    def show_section(self) -> None:
+        """Open the section, e.g. so that the Direct warning can be seen."""
+        self.toggle.setChecked(True)
+
     def _set_expanded(self, expanded: bool) -> None:
         self._body.setVisible(expanded)
         self.toggle.setArrowType(
@@ -70,6 +76,7 @@ class AdvancedSettings(QWidget):
                             .format(self.connection.currentText()))
 
     def _on_changed(self) -> None:
+        self.warning.set_expanded(False)
         self.warning.setVisible(self.mode() is ConnectionMode.DIRECT)
         self._update_title()
         self.connection_changed.emit()
