@@ -1,5 +1,6 @@
 """The application's main window: a sidebar and one widget per page."""
 
+from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -12,24 +13,27 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core.manager import DownloadManager
 from app.engine.ytdlp import YtDlpEngine
 from app.infra.settings import Settings
 from app.ui.download_area import DownloadArea
+from app.ui.downloads_controller import DownloadsController
+from app.ui.downloads_page import DownloadsPage
 from app.ui.settings_page import SettingsPage
 
 
 class MainWindow(QMainWindow):
     def __init__(
-        self, engine: YtDlpEngine, settings: Settings, store=None
+        self, engine: YtDlpEngine, settings: Settings, manager: DownloadManager
     ) -> None:
         super().__init__()
         self.setWindowTitle(self.tr("Video Downloader"))
-        self.setMinimumSize(800, 560)
-        self.resize(1000, 650)
+        self.setMinimumSize(940, 560)
+        self.resize(1140, 660)
 
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(180)
+        sidebar.setFixedWidth(150)
         # New pages go above the stretch (top) or below it (bottom).
         self._top = QVBoxLayout()
         self._bottom = QVBoxLayout()
@@ -41,9 +45,21 @@ class MainWindow(QMainWindow):
         self._pages = QStackedWidget()
         self._buttons = QButtonGroup(self)
 
-        self._download_area = DownloadArea(engine, settings, store)
-        self._add_page(self.tr("Download"), self._download_area, self._top)
-        self._add_page(self.tr("Settings"), SettingsPage(settings), self._bottom)
+        self.controller = DownloadsController(manager)
+        self.downloads = DownloadsPage(self.controller)
+        self.new_download = DownloadArea(engine, settings)
+        # "Downloads" holds the list and the New download screen.
+        self.section = QStackedWidget()
+        self.section.addWidget(self.downloads)
+        self.section.addWidget(self.new_download)
+        self.downloads.new_requested.connect(self.show_new_download)
+        self.new_download.back_requested.connect(self.show_downloads)
+        self.new_download.download_requested.connect(self._start)
+
+        self._add_page(self.tr("Downloads"), self.section, self._top,
+                       self.show_downloads)
+        self._add_page(self.tr("Settings"),
+                       SettingsPage(settings, self.controller), self._bottom)
         self._buttons.buttons()[0].setChecked(True)
 
         central = QWidget()
@@ -54,16 +70,48 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._pages, 1)
         self.setCentralWidget(central)
 
-    def _add_page(self, title: str, page: QWidget, area: QVBoxLayout) -> None:
+    def show_downloads(self) -> None:
+        self.section.setCurrentWidget(self.downloads)
+        self.downloads.check_files()
+
+    def show_new_download(self) -> None:
+        if not self.controller.manager.can_add:
+            return
+        self.new_download.open()
+        self.section.setCurrentWidget(self.new_download)
+
+    def _start(self, page, start) -> None:
+        if self.controller.add(
+                start.session, start.folder, start.name, start.mode,
+                start.max_quality, start.overwrite):
+            page.accepted()
+            self.show_downloads()
+        else:
+            page.rejected()
+
+    def _add_page(self, title: str, page: QWidget, area: QVBoxLayout,
+                  on_click=None) -> None:
         self._pages.addWidget(page)
         button = QPushButton(title)
         button.setCheckable(True)
         self._buttons.addButton(button)  # only one stays checked
-        button.clicked.connect(lambda: self._pages.setCurrentWidget(page))
+        def show(_checked=False) -> None:
+            self._pages.setCurrentWidget(page)
+            if on_click is not None:
+                on_click()
+
+        button.clicked.connect(show)
         area.addWidget(button)
 
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        # Back from another program: files may have been moved or deleted.
+        if (event.type() == QEvent.Type.ActivationChange and self.isActiveWindow()
+                and hasattr(self, "downloads")):
+            self.downloads.check_files()
+
     def closeEvent(self, event) -> None:
-        if self._download_area.is_downloading():
+        if self.controller.is_downloading():
             answer = QMessageBox.question(
                 self, self.tr("Download in progress"),
                 self.tr("Stop the download and close? It will be shown as paused "
@@ -73,5 +121,6 @@ class MainWindow(QMainWindow):
             if answer != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
-        self._download_area.shutdown()
+        self.new_download.shutdown()
+        self.controller.shutdown()
         event.accept()

@@ -3,13 +3,19 @@
 from PySide6.QtWidgets import QCheckBox, QLabel, QVBoxLayout, QWidget
 
 from app.infra.settings import Settings
+from app.ui.dialogs import ChoiceDialog
+from app.ui.downloads_controller import DownloadsController
+from app.ui.widgets.common import plain_label
 from app.ui.widgets.short_warning import ShortWarning
 
 
 class SettingsPage(QWidget):
-    def __init__(self, settings: Settings) -> None:
+    def __init__(
+        self, settings: Settings, controller: DownloadsController
+    ) -> None:
         super().__init__()
         self._settings = settings
+        self._controller = controller
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 22, 28, 22)
         layout.setSpacing(12)
@@ -35,6 +41,16 @@ class SettingsPage(QWidget):
                 "own IP address. Turn this on only if that is safe for you."))
         layout.addWidget(self.retry_warning)
 
+        self.keep_history = QCheckBox(self.tr("Keep download history"))
+        self.keep_history.setChecked(settings.keep_history)
+        self.keep_history.toggled.connect(self._on_keep_history)
+        layout.addWidget(self.keep_history)
+        history_note = plain_label("muted")
+        history_note.setText(self.tr(
+            "Saved on this PC only. When off, finished downloads leave the list "
+            "when you close the app. Unfinished ones are always saved."))
+        layout.addWidget(history_note)
+
         note = QLabel(self.tr("More settings, including the theme, are coming later."))
         note.setObjectName("muted")
         note.setWordWrap(True)
@@ -43,3 +59,22 @@ class SettingsPage(QWidget):
 
     def _on_auto_retry(self, enabled: bool) -> None:
         self._settings.auto_retry = enabled
+
+    def _on_keep_history(self, keep: bool) -> None:
+        remove = False
+        if not keep and self._controller.manager.has_finished:
+            remove = self._ask_remove_history()
+        self._controller.manager.set_keep_history(keep, remove_existing=remove)
+        self._controller.changed.emit()
+
+    def _ask_remove_history(self) -> bool:
+        """Closing the popup keeps the existing entries."""
+        dialog = ChoiceDialog(
+            self.window(), self.tr("Download history"),
+            self.tr("Remove the finished downloads already in the list? Their "
+                    "files are kept either way. Press Close to keep the "
+                    "entries."), "",
+            [("remove", self.tr("Remove them"))])
+        with self._controller.question():
+            dialog.exec()
+        return dialog.choice == "remove"

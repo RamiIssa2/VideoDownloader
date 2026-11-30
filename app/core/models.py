@@ -97,6 +97,48 @@ class PendingDownload:
     request: DownloadRequest
 
 
+class RecordState(Enum):
+    UNFINISHED = "unfinished"        # downloading or paused
+    ERROR = "error"                  # unfinished, stopped by a problem
+    COMPLETE = "complete"
+
+
+@dataclass
+class DownloadRecord:
+    """One row of the Downloads page."""
+
+    source_id: str
+    title: str
+    request: DownloadRequest
+    state: RecordState = RecordState.UNFINISHED
+    id: int | None = None
+    error_kind: str | None = None    # an ErrorKind name
+    error_detail: str = ""
+    file_path: Path | None = None    # set when complete
+    downloaded: int | None = None    # progress, kept for paused downloads
+    total: int | None = None
+    total_is_estimate: bool = False
+    size: int | None = None          # of the finished file
+    created: float = 0.0
+    finished: float | None = None
+
+    @property
+    def is_unfinished(self) -> bool:
+        return self.state is not RecordState.COMPLETE
+
+    @property
+    def file_name(self) -> str:
+        if self.file_path is not None:
+            return self.file_path.name
+        return self.request.name or self.title
+
+    @property
+    def percent(self) -> float | None:
+        if self.downloaded is None or not self.total:
+            return None
+        return min(100.0, 100.0 * self.downloaded / self.total)
+
+
 @dataclass(frozen=True)
 class Progress:
     downloaded_bytes: int | None
@@ -104,6 +146,8 @@ class Progress:
     speed: float | None              # bytes per second
     eta_seconds: int | None
     total_is_estimate: bool = False
+    part_id: str | None = None       # which stream this is about
+    finished: bool = False           # that stream is complete
 
     @property
     def percent(self) -> float | None:

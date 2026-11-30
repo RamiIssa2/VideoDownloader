@@ -1,6 +1,6 @@
 # Video Downloader: Project Notes
 
-Last updated: 2026-11-30
+Last updated: 2026-12-01
 
 This file is the shared record for the project. Update it after each milestone or decision.
 
@@ -109,7 +109,9 @@ Rules:
 | 2 | Basic UI with sidebar | Link, folder, filename and progress work without freezing |
 | 3 | Quality and the three download modes | Each mode produces the correct streams |
 | 4 | Resume after disconnects and restarts | One saved download continues after a disconnect and an app restart |
-| 5 | Downloads page and queue | History and queued downloads are managed from one page |
+| 5A | Downloads page and history | Downloads are controlled from a table; history is saved |
+| 5B | Queue and queue warnings | Several downloads run one after another, safely |
+| 5C | Search and filters | The list can be searched and filtered |
 | 6 | Playlists | Item selection works and failures are isolated |
 | 7 | Log viewer, settings, yt-dlp updates, UI polish | Everything is usable from the app |
 | 8 | Packaging | Runs on a Windows PC without Python installed |
@@ -155,8 +157,9 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - [x] Milestone 4 complete (tested 2026-11-29; committed and pushed)
   - [x] 152 tests and resume tests 1-8 pass on my PC (test 2 passed with Direct; see the HTTP 503 issue)
   - [x] Logs show: countdown retry 15 s after a failure; a missing stream stops Resume; the internet download finished after resuming
-  - [ ] HTTP 502/503/504 fix built (168 tests in Claude's environment); not yet tested on my PC
+  - [x] HTTP 502/503/504 fix: 168 tests and tests A-C pass on my PC (including the original System proxy case); committed and pushed
   - [ ] Real YouTube download and long outage not tested
+- [ ] Milestone 5A: built (222 tests in Claude's environment); not yet tested on my PC
 
 Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
@@ -171,12 +174,33 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Apply `server-errors.zip`, run the tests (expect 168) and the server error tests, then commit and push.
-2. Detail the Milestone 5 design for approval.
+1. Apply `milestone5a.zip`, run the tests (expect 222) and the 5A tests below.
+2. If they pass: commit and push. Then confirm the 5B details and build it.
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
 
-## Fix: HTTP 502/503/504 (approved and built 2026-11-30; not yet tested on my PC)
+## Milestone 5A (built 2026-12-01; not yet tested on my PC)
+Checked in Claude's environment: 222 tests, and the window logic against a Qt stand-in. Not checked: the real window and icons, Windows (Recycle Bin, Explorer), and real yt-dlp (file-name check, per-stream progress, stop at 429).
+- `app/core/manager.py` (all downloads), `table_view.py` (cell contents), `combine.py` (combined progress), `messages.py`
+- `app/infra/history.py`: `%LOCALAPPDATA%\VideoDownloader\downloads.db`; imports and removes the old `pending.json`
+- `app/ui/downloads_page.py`, `dialogs.py`, `downloads_controller.py`, `icons.py`; `download_flow.py` now only prepares new downloads
+- File-name check: yt-dlp with `--simulate` on the fetched details, with an unusable proxy so it can't reach a website
+- 429: yt-dlp is stopped when an error, warning or retry line reports it
+
+### 5A tests
+Test server: `.\.venv\Scripts\python.exe scripts\flaky_server.py "$env:TEMP\vdtest"`; link `http://127.0.0.1:8000/manifest.mpd`, Video link, Direct.
+0. (Optional, before extracting) Pause a download in the old version and close; after installing it appears paused.
+1. Layout: opens on Downloads; empty message; New download and Back; nothing cut off or overlapping.
+2. Download "a": returns to the list; row Complete with globe badge; Open file, folder, Details and Copy link work.
+3. Same name "a" again: popup before downloading; Rename keeps the old file; then name "a" again, Overwrite works. Audio only twice with name "b": the second asks before downloading.
+4. Wikimedia (check its license), usual connection: pause midway (grey bar, percent, size, dashes); New download disabled with reason; close and reopen: still paused with percent; Resume; finishes and plays. Also close during a download: confirm, reopen paused.
+5. While paused: Details connection change; X then Close keeps it; X then Cancel download removes it.
+6. Auto-retry on, name "c": Get details, `fail.txt` 503, Download: "Retrying in"; retry icon popup pauses countdown; Stop retrying gives Error; clicking Error offers Retry and Start again; remove `fail.txt`, Retry finishes.
+7. Name "d": Get details, `fail.txt` 429, Download: stops within seconds, one or two 429 requests in the server window, no countdown, See more mentions an hour. Remove `fail.txt`; Retry finishes.
+8. Bin icon: Remove from list keeps the file; Delete file puts it in the Recycle Bin. Rename a file in Explorer: File not found; bin offers only Remove from list.
+9. Settings: history off, press Close (entries kept); download "e"; reopen: "e" gone, older kept. History on; Clear history asks and keeps files.
+
+## Fix: HTTP 502/503/504 (done and verified 2026-11-30)
 Found in resume test 2: on System proxy, with the local test server stopped, yt-dlp got HTTP 503 (almost certainly from the proxy, since the server wasn't running). The app classed it as UNKNOWN, so no automatic retry started.
 1. 502, 503 and 504 mean "The server or proxy is temporarily unavailable." 429 stays "rate limited" with no retry by the app (including when found only in a missing fragment's retry messages).
 2. Sources other than YouTube: retried like network errors.
@@ -249,17 +273,49 @@ Command for test 7 (in `$env:TEMP\vdtest`, with `$ffmpeg` set as in the merge te
 
     & $ffmpeg -y -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 20 -map 0:v -map 1:a -c:v libx264 -pix_fmt yuv420p -b:v 1500k -g 60 -c:a aac -b:a 128k -adaptation_sets "id=0,streams=v id=1,streams=a" -f dash manifest.mpd
 
-## Milestone 5: Downloads page and queue (direction agreed; design to be detailed later)
-- The app opens on the Downloads page: finished, paused, pending and active downloads; progress bar only for unfinished ones
-- "New download" at the top opens the current screens (source, link, options); after Download (and Rename/Overwrite if needed), return to Downloads with the new item
-- Pause, Resume and Cancel move to the Downloads page (they stay on the current page in M4)
-- Also: Open file, Show in folder, Remove from list (keeps the file), Delete file (separate, with confirmation), Clear history
-- Saved as app data (not cache), on this PC only; option to turn history off
-- SQLite; one download at a time
-- To solve: check for an existing file before the item is added (today it is found only after Download starts; for audio only, after downloading)
-- Later order: M6 playlists; M7 log viewer, settings, yt-dlp updates, polish; M8 packaging; M9 future features
+## Milestone 5: Downloads page and queue design (all points approved 2026-11-30; 5A built, 5B and 5C to do)
+Agreed as proposed: points 1-3, 6, 7 (two steps; navigation; list content except layout; saved data; existing-file check) and 8 ("New download" is always enabled from 5B). Point 5 agreed with Remove from list for missing files.
+
+My layout request: a table with these columns:
+- (no header) Cancel as an X icon; when finished, a bin icon that opens a popup: Remove from list or Delete file
+- (no header) Pause/Resume icons; on error, a retry icon opening a popup with the message, Retry and Start again; when finished, a folder icon
+- Name
+- Status: progress bar (blue downloading, grey paused), Complete, Error, "Retrying in N s"
+- Percent; when finished, an Open file icon
+- Size: downloaded/total; when finished, file size
+- Download speed (finished value: to decide)
+- Time: remaining; when finished, finish date
+- Type and quality move out of the table. "Clear history" sits next to "New download".
+
+Suggestions (A-G, I, J, K approved; H approved with my request for warnings with next-step actions instead of a silent hold):
+- A. Hover names and screen-reader names for icons; original simple icons. Popups for destructive actions default to Close.
+- B. Status: also Starting, Combining/Saving, Waiting (5B), File not found, and the word Paused. Retry countdown text shown with the grey bar. Error text opens the same popup.
+- C. No header for the percent column; Open file icon is a box with an outward arrow (not a triangle, which means Resume).
+- D. Speed shows a dash unless downloading. Time shows a dash when paused or stopped by an error.
+- E. Combined percent and size for separate video and audio (estimates marked "~"; if a total is unknown, show downloaded size only). Save progress so paused items show it after reopening.
+- F. Clicking the name opens Details: type, quality, folder, link with Copy link, connection, last error. Connection can be changed there while paused or after an error, with the Direct warning. Resume/Retry hover text mentions the IP risk for Direct.
+- G. Popups: error = Retry (keeps saved part), Start again (deletes it), Close. Countdown = Retry now, Stop retrying, Close. Finished = Remove from list, Delete file (Recycle Bin), Close; missing file = Remove from list, Close. Cancel and Clear history confirm.
+- H (5B). Pausing an item lets the next one start (about 30 s later). A "Pause queue" button stops all. Resuming while another runs makes it Waiting, next in line. Network/server errors and countdowns hold the queue; errors specific to one video let the next start.
+- I. Simultaneous downloads setting: not in M5; one at a time; a possible future option with no set milestone.
+- J (5B). A 429, sign-in or bot-check error holds only that website's waiting items; other websites continue.
+- K (5A, permanent). Stop yt-dlp at the first HTTP 429, for every website.
+
+### Queue warnings (5B; approved)
+1. A warning bar at the top of Downloads: short cause, recommended next step, "See more". It stays until resolved, also after reopening. Held items show "On hold". Retry now tries one item; if it succeeds, the queue continues. Nothing else changes the connection or contacts the site.
+2. By cause:
+   - Network or server error: holds the queue. Auto-retry countdown if on; otherwise wait. Retry now. Tip: wait a few minutes; check that VPN/proxy is as expected first (IP risk).
+   - 429: holds that website. No auto-retry. Tip: wait at least an hour (cautious advice, no guarantee); shows time since the error; Retry now asks for confirmation within that hour.
+   - Sign-in or bot check: holds that website. No auto-retry. Tip: repeated retries are unlikely to help; wait, or change connection in Details (IP risk).
+   - Missing/broken tool or can't save files (disk, permission): holds the queue. Tip: fix first, then Retry now.
+3. Errors for one video: show Error and continue. Two failures in a row from one website with unrecognised errors hold that website.
+
+### Website badges (5A), search and filters (5C) (approved)
+- Website icon before the name (5A), worked out from the link with no requests; name on hover. Original neutral badges (e.g. "YT", globe, course, series), not copies of logos and not downloaded from sites.
+- Search by title or file name (5C, after the queue).
+- Filters: website, status, type, file format (5C). Save these fields from 5A. "Clear history" still covers all finished entries and says so.
 
 ## Source and page design (approved)
+Since 5A, source pages only cover the link and options stages (plus the file-name check); downloading, pausing and results happen on the Downloads page.
 - "Source" dropdown at the top of Download: Video link, YouTube; more later (e.g. courses, series)
 - Each source: `rules.py` (links and yt-dlp options, no UI) and its own `page.py` (layout and options). Register in `registry.py` and `pages.py`
 - Shared: engine, session, `ui/download_flow.py` (stages, Pause/Resume, Cancel, dialogs) and `ui/widgets/`. A page may use its own widget instead
@@ -286,7 +342,7 @@ Command for test 7 (in `$env:TEMP\vdtest`, with `$ffmpeg` set as in the merge te
 
 ## 11. Known issues
 - Over HTTPS, a proxy's own 502-504 may be reported as a connection problem instead (not checked); it then follows the network retry rules.
-- After a lost connection on a split stream, yt-dlp tried the video 6 times, then the audio 6 times, before stopping (about 75 s in the local test). Check whether this can be reduced.
+- yt-dlp's own retries: after a lost connection or 502-504 on a split stream, it tried the video 6 times, then the audio 6 times (about 65-75 s in local tests). The app's rules don't control these. For 429, 5A stops yt-dlp at the first report.
 - The window's dark look on this PC is not the app's own theme; the dark theme and theme setting are still to be built.
 
 Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matched same-named folders inside `app`; they are now limited to the project root.
@@ -301,12 +357,14 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 - The local audio test doesn't exercise the same-name video deletion risk (`.m4a` vs `.mp4`); automated tests check that audio is staged.
 - The best streams may use codecs (e.g. AV1) that some players can't play. Format choice is a future feature.
 - Different types can produce the same file name; the app then asks to rename or overwrite.
-- Audio only: an existing file is detected only after the audio has been downloaded, so choosing Overwrite downloads it again.
+- The early existing-file check can't predict every audio extension; then, or if the check fails, the file is detected during or after the download (audio is downloaded first). Renaming after that error isn't checked in advance.
+- 429: the immediate stop covers the download itself. While details are being read (Get details, or the check before resuming), yt-dlp may still retry once.
+- Don't run two copies of the app at once; nothing prevents it, and they share the same list.
+- Recycle Bin behavior on USB or network drives isn't tested.
 - Custom names replace `%` and `$` with `_`; folders containing them are rejected.
 - Resume checks stream IDs, plus exact sizes only when the site reports them. Streaming manifests report none, so changed content with the same ID wouldn't be noticed.
 - If yt-dlp can't use the checked details and reads the link again itself, sizes aren't rechecked (the same IDs are still required).
 - If the app is force-closed or crashes, yt-dlp might keep running; end it in Task Manager before resuming (not tested).
-- A restored download shows no progress figures until it resumes.
 - Each automatic retry includes the quick second attempt, so it can contact the site more than once.
 - Automatic retries are not renewed until the user acts, even if some data was downloaded in between.
 - The command-line tool still continues partial files without checking streams.
@@ -341,3 +399,6 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-11-29 | New downloads delete leftover partial files; countdown freezes during the Cancel question |
 | 2026-11-29 | Milestone 4 passed testing; committed and pushed |
 | 2026-11-30 | Server errors (502-504) get their own category; YouTube gets at most 2 retries for them (1 and 5 min), only with auto-retry on |
+| 2026-11-30 | Server-error fix passed testing; committed and pushed |
+| 2026-11-30 | Approved the Milestone 5 design: table layout, Details, popups, queue and warnings (5B), badges (5A), search and filters (5C), stop at first 429 |
+| 2026-12-01 | Milestone 5A built |

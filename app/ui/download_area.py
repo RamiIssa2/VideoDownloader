@@ -1,11 +1,14 @@
-"""The Download screen: the Source dropdown and one page per source."""
+"""The "New download" screen: the Source dropdown and one page per source."""
 
-from PySide6.QtCore import QPoint, QTimer
+from functools import partial
+
+from PySide6.QtCore import QPoint, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QScrollArea,
     QStackedWidget,
     QVBoxLayout,
@@ -15,25 +18,42 @@ from PySide6.QtWidgets import (
 from app.core.session import DownloadSession
 from app.engine.ytdlp import YtDlpEngine
 from app.infra.settings import Settings
+from app.sites.base import Source
 from app.sites.pages import PAGE_CLASSES
 from app.sites.registry import SOURCES, get_source
 
 _TIP_MILLISECONDS = 5000
 
 
+def _new_session(engine: YtDlpEngine, source: Source) -> DownloadSession:
+    return DownloadSession(
+        engine, extra_args=source.ytdlp_args, source_id=source.id,
+        quick_server_retry=source.server_retry_delays is None)
+
+
 class DownloadArea(QWidget):
-    def __init__(
-        self, engine: YtDlpEngine, settings: Settings, store=None
-    ) -> None:
+    back_requested = Signal()
+    download_requested = Signal(object, object)  # the page, its StartRequest
+
+    def __init__(self, engine: YtDlpEngine, settings: Settings) -> None:
         super().__init__()
         self._settings = settings
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 22, 28, 22)
         layout.setSpacing(14)
 
-        heading = QLabel(self.tr("Download"))
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        self.back_button = QPushButton(self.tr("← Back"))
+        self.back_button.setObjectName("quiet")
+        self.back_button.clicked.connect(
+            lambda _checked=False: self.back_requested.emit())
+        top.addWidget(self.back_button)
+        heading = QLabel(self.tr("New download"))
         heading.setObjectName("pageTitle")
-        layout.addWidget(heading)
+        top.addWidget(heading)
+        top.addStretch(1)
+        layout.addLayout(top)
 
         row = QHBoxLayout()
         row.setSpacing(10)
@@ -55,14 +75,14 @@ class DownloadArea(QWidget):
         self.pages = {}
         for source in SOURCES:
             # Each page has its own session, so it keeps its own contents.
-            session = DownloadSession(engine, extra_args=source.ytdlp_args,
-                                      store=store, source_id=source.id,
-                                      quick_server_retry=(
-                                          source.server_retry_delays is None))
-            page = PAGE_CLASSES[source.id](source, session, settings)
+            page = PAGE_CLASSES[source.id](
+                source, partial(_new_session, engine, source), settings)
             page.lock_changed.connect(self._update_lock)
             page.switch_requested.connect(self._switch_with_link)
             page.tip_requested.connect(self._show_tip)
+            page.download_requested.connect(
+                lambda start, page=page:
+                    self.download_requested.emit(page, start))
             self.pages[source.id] = page
             self._stack.addWidget(page)
             self.selector.addItem(source.name, source.id)
@@ -76,18 +96,16 @@ class DownloadArea(QWidget):
         self._tip_timer.timeout.connect(self.tip.hide)
 
         start = get_source(settings.last_source).id
-        pending = store.load() if store is not None else None
-        if pending is not None and pending.source_id in self.pages:
-            # Restore before showing the page, so nothing changes its connection.
-            self.pages[pending.source_id].restore(pending)
-            start = pending.source_id
-        self.selector.setCurrentIndex(
-            [s.id for s in SOURCES].index(start))
+        self.selector.setCurrentIndex([s.id for s in SOURCES].index(start))
         self.selector.currentIndexChanged.connect(self._on_source_changed)
         self._show_source(start)
 
     def _current_page(self):
         return self.pages[self.selector.currentData()]
+
+    def open(self) -> None:
+        """The screen is about to be shown."""
+        self._current_page().activated()
 
     def _show_source(self, source_id: str) -> None:
         page = self.pages[source_id]
@@ -125,9 +143,6 @@ class DownloadArea(QWidget):
         self._tip_timer.start(_TIP_MILLISECONDS)
 
     # ----- closing -----
-
-    def is_downloading(self) -> bool:
-        return any(page.is_downloading() for page in self.pages.values())
 
     def shutdown(self) -> None:
         for page in self.pages.values():

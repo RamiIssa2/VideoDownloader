@@ -68,6 +68,15 @@ class Settings:
         self._write("auto_retry", bool(enabled))
 
     @property
+    def keep_history(self) -> bool:
+        # On unless explicitly turned off.
+        return self._read().get("keep_history") is not False
+
+    @keep_history.setter
+    def keep_history(self, keep: bool) -> None:
+        self._write("keep_history", bool(keep))
+
+    @property
     def youtube_remember_direct(self) -> bool:
         # Only an explicit true turns it on.
         return self._read().get("youtube_remember_direct") is True

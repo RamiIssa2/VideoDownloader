@@ -15,6 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from app.core.combine import ProgressCombiner
 from app.core.filenames import sanitize_filename
 from app.core.models import (
     ConnectionMode,
@@ -53,6 +54,21 @@ _PROGRESS = "PROGRESS|"
 _FINAL = "FINALPATH|"
 _MERGED = "CHOSENPARTS|"   # the parts of a video+audio download
 _SINGLE = "CHOSEN|"        # the chosen format as a whole
+_NAMECHECK = "NAMECHECK|"
+NAME_CHECK_TIMEOUT_SECONDS = 60
+# Nothing listens here. The name check works from details already read; if
+# yt-dlp ever tried to contact a website, it would fail instead.
+_NO_NETWORK_PROXY = "--proxy=http://127.0.0.1:9"
+# The site says "too many requests": stop at once instead of letting yt-dlp retry.
+_TOO_MANY = ("http error 429", "too many requests")
+_PROBLEM_LINES = ("[download] Got error:", "ERROR:", "WARNING:")
+# Audio extensions yt-dlp keeps as they are with --extract-audio, and the
+# extension it gives to other sources, by codec (from yt-dlp's source).
+_KEPT_AUDIO = ("aiff", "alac", "flac", "m4a", "mka", "mp3", "ogg", "opus",
+               "wav", "wma")
+_AUDIO_BY_CODEC = (("mp4a", "m4a"), ("aac", "m4a"), ("opus", "opus"),
+                   ("vorbis", "ogg"), ("mp3", "mp3"), ("flac", "flac"),
+                   ("alac", "m4a"))
 _BLOCKED_MOVE = re.compile(r'out of temporary directory since "(.+)" already exists')
 
 # Called with (command, timeout[, stop]) and (command, on_line, timeout[, stop]).
@@ -152,7 +168,8 @@ class YtDlpEngine:
             "--progress-template",
             f"download:{_PROGRESS}%(progress.downloaded_bytes)s|"
             "%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|"
-            "%(progress.speed)s|%(progress.eta)s",
+            "%(progress.speed)s|%(progress.eta)s|%(info.format_id)s|"
+            "%(progress.status)s",
             # Printed before any data arrives. Only IDs and sizes: no addresses.
             "--print", f"before_dl:{_MERGED}%(requested_formats.:.{{format_id,filesize}})j",
             "--print", f"before_dl:{_SINGLE}%(.{{format_id,filesize}})j",
@@ -208,8 +225,16 @@ class YtDlpEngine:
                 "them.")
         _make_hidden_folder(request.folder / INCOMPLETE_DIR)
 
+        sizes: dict[str, int | None] = {}  # expected size of each stream
+        combiner = ProgressCombiner([])
+
+        def combined(progress: Progress) -> None:
+            on_progress(combiner.combine(progress))
+
         def remember(pins: tuple[StreamPin, ...]) -> None:
-            nonlocal request
+            nonlocal request, combiner
+            combiner = ProgressCombiner(
+                [(p.format_id, p.size or sizes.get(p.format_id)) for p in pins])
             if not request.streams:
                 # A retry must continue with these, not choose again.
                 request = replace(request, streams=pins)
@@ -230,12 +255,15 @@ class YtDlpEngine:
                             request.url, request.connection, stop,
                             request.extra_args).raw_json
                     check_streams(details, request.streams)
+                sizes.clear()
+                sizes.update(_stream_sizes(details))
+                combiner = ProgressCombiner([])
                 command = self.build_download_command(request)
                 if details:
                     saved_info = _write_temp_json(details)
                     command = [*command[:-2], "--load-info-json", str(saved_info)]
                 result = self._download_once(
-                    command, on_progress, on_status, stop, remember)
+                    command, combined, on_status, stop, remember)
                 if _is_staged(request):
                     result = _deliver(request, result)
             except EngineError as exc:
@@ -260,6 +288,61 @@ class YtDlpEngine:
                 if saved_info is not None:
                     saved_info.unlink(missing_ok=True)
         raise AssertionError("unreachable")
+
+    def find_existing(
+        self,
+        request: DownloadRequest,
+        info_json: str,
+        stop: threading.Event | None = None,
+    ) -> Path | None:
+        """The file this download would clash with, if it already exists.
+
+        Works from details already read, without contacting the website. Returns
+        None if there's no such file or the name can't be worked out; the
+        download itself still never replaces a file unasked.
+        """
+        request = _normalize(request)
+        if not request.folder.is_dir():
+            return None
+        saved_info = None
+        try:
+            self._check_tools()
+            saved_info = _write_temp_json(info_json)
+            command = self.build_name_command(request, saved_info)
+            extra = () if stop is None else (stop,)
+            result = self._runner(command, NAME_CHECK_TIMEOUT_SECONDS, *extra)
+            name = expected_name(result.stdout, request.mode)
+        except (EngineError, OSError, subprocess.TimeoutExpired):
+            log.warning("The file name couldn't be checked in advance",
+                        exc_info=True)
+            return None
+        finally:
+            if saved_info is not None:
+                saved_info.unlink(missing_ok=True)
+        if name is None:
+            log.warning("The file name couldn't be checked in advance (exit %s)",
+                        result.returncode)
+            return None
+        target = request.folder / name
+        return target if target.exists() else None
+
+    def build_name_command(
+        self, request: DownloadRequest, info_file: Path
+    ) -> list[str]:
+        """Ask yt-dlp only what the file would be called. Downloads nothing."""
+        template = ("%(title).150B [%(id)s].%(ext)s" if request.name is None
+                    else f"{sanitize_filename(request.name)}.%(ext)s")
+        return [
+            *self._base_command(ConnectionMode.SYSTEM_PROXY, request.extra_args),
+            _NO_NETWORK_PROXY,
+            "--paths", f"home:{request.folder}",
+            "--output", template,
+            "--windows-filenames",
+            *_format_args(request),
+            "--simulate",
+            "--print", f"{_NAMECHECK}%(.{{ext,acodec,filename}})j",
+            "--load-info-json", str(info_file),
+        ]
 
     def discard_partial(self, request: DownloadRequest) -> bool:
         """Delete one download's partial files. Finished files are never touched."""
@@ -317,6 +400,12 @@ class YtDlpEngine:
                     on_streams(pins)
                 return
             recent.append(line)
+            if line.startswith(_PROBLEM_LINES) and any(
+                    text in line.lower() for text in _TOO_MANY):
+                # Raising here makes the streamer stop the whole process tree.
+                log.error("Too many requests; stopped yt-dlp:\n%s",
+                          "\n".join(recent))
+                raise EngineError(ErrorKind.RATE_LIMITED, line)
             blocked = _BLOCKED_MOVE.search(line)
             if blocked and Path(blocked[1]).parent.name == STAGING_DIR:
                 staged_path = Path(blocked[1])
@@ -434,6 +523,42 @@ def _format_args(request: DownloadRequest) -> list[str]:
         # Prefer the best quality up to this; else the smallest available.
         args += ["--format-sort", f"res:{request.max_quality}"]
     return args
+
+
+def expected_name(output: str, mode: DownloadMode) -> str | None:
+    """The final file name, from the name check's output."""
+    for line in output.splitlines():
+        if not line.startswith(_NAMECHECK):
+            continue
+        try:
+            data = json.loads(line.removeprefix(_NAMECHECK))
+            # Accept both Windows and other path separators.
+            name = re.split(r"[\\/]", data["filename"])[-1]
+        except (ValueError, KeyError, TypeError):
+            return None
+        if mode is not DownloadMode.AUDIO_ONLY:
+            return name or None
+        # The audio is saved after downloading, which can change the extension.
+        extension = str(data.get("ext") or "")
+        if extension not in _KEPT_AUDIO:
+            codec = str(data.get("acodec") or "")
+            extension = next((ext for prefix, ext in _AUDIO_BY_CODEC
+                              if codec.startswith(prefix)), "")
+        if not extension or "." not in name:
+            return None
+        return f"{name.rsplit('.', 1)[0]}.{extension}"
+    return None
+
+
+def _stream_sizes(info_json: str | None) -> dict[str, int | None]:
+    """Expected size of each stream, from the details (may be estimates)."""
+    if not info_json:
+        return {}
+    try:
+        info = parse_video_info(info_json)
+    except (EngineError, TypeError, AttributeError):
+        return {}
+    return {f.format_id: f.size_bytes for f in info.formats}
 
 
 def parse_streams(text: str) -> tuple[StreamPin, ...]:
@@ -570,8 +695,9 @@ def _remove_empty_dirs(request: DownloadRequest) -> None:
 
 def parse_progress(line: str) -> Progress | None:
     parts = line.removeprefix(_PROGRESS).split("|")
-    if len(parts) != 5:
+    if len(parts) not in (5, 7):
         return None
+    part_id, status = parts[5:] if len(parts) == 7 else ("NA", "NA")
 
     def number(text: str) -> float | None:
         try:
@@ -579,7 +705,7 @@ def parse_progress(line: str) -> Progress | None:
         except ValueError:  # yt-dlp writes "NA" for unknown values
             return None
 
-    downloaded, total, estimate, speed, eta = map(number, parts)
+    downloaded, total, estimate, speed, eta = map(number, parts[:5])
     is_estimate = not total and bool(estimate)
     total = total or estimate
     return Progress(
@@ -588,6 +714,8 @@ def parse_progress(line: str) -> Progress | None:
         speed=speed,
         eta_seconds=None if eta is None else int(eta),
         total_is_estimate=is_estimate,
+        part_id=None if part_id in ("NA", "") else part_id,
+        finished=status == "finished",
     )
 
 

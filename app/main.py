@@ -5,7 +5,9 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from app.core.manager import DownloadManager
 from app.engine.ytdlp import YtDlpEngine
+from app.infra.history import HistoryStore
 from app.infra.logging_setup import setup_logging
 from app.infra.pending import PendingStore
 from app.infra.paths import LOGS_DIR, TOOLS_DIR
@@ -30,8 +32,13 @@ def main() -> int:
     apply_theme(app)
 
     settings_file = default_settings_file()
-    window = MainWindow(YtDlpEngine(TOOLS_DIR), Settings(settings_file),
-                        PendingStore(settings_file.with_name("pending.json")))
+    engine = YtDlpEngine(TOOLS_DIR)
+    settings = Settings(settings_file)
+    manager = DownloadManager(
+        engine, HistoryStore(settings_file.with_name("downloads.db")), settings)
+    # Also takes over the unfinished download saved by the previous version.
+    manager.load(PendingStore(settings_file.with_name("pending.json")))
+    window = MainWindow(engine, settings, manager)
     window.show()
 
     return app.exec()

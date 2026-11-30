@@ -7,7 +7,7 @@ DARK = {
     "window": "#1e1f22", "sidebar": "#17181a", "field": "#2b2d31",
     "border": "#3f4147", "text": "#e3e5e8", "muted": "#9a9da3",
     "accent": "#3b82f6", "accent_hover": "#5a97f7", "button": "#35373c",
-    "warning": "#f0b35a",
+    "warning": "#f0b35a", "paused": "#6e727a",
 }
 
 _TEMPLATE = """
@@ -42,6 +42,18 @@ QLabel#tip {{ background: {accent}; color: white; border-radius: 6px;
 QProgressBar {{ background: {field}; border: none; border-radius: 5px;
     min-height: 10px; max-height: 10px; }}
 QProgressBar::chunk {{ background: {accent}; border-radius: 5px; }}
+QPushButton#quiet {{ background: transparent; color: {muted}; }}
+QPushButton#quiet:hover {{ color: {text}; }}
+QTableWidget {{ background: {window}; border: none;
+    selection-background-color: {field}; selection-color: {text}; }}
+QTableWidget::item {{ border-bottom: 1px solid {button}; padding: 0 6px; }}
+QHeaderView::section {{ background: {window}; color: {muted}; border: none;
+    border-bottom: 1px solid {border}; padding: 6px; }}
+QToolButton#rowButton {{ border-radius: 6px; padding: 5px; }}
+QToolButton#rowButton:hover {{ background: {button}; }}
+QToolButton#rowButton:focus {{ border: 1px solid {accent}; }}
+QPushButton#errorLink {{ background: transparent; border: none; padding: 0;
+    color: {warning}; font-weight: 600; text-decoration: underline; }}
 """
 
 

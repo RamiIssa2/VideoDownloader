@@ -36,6 +36,7 @@ INFO_MAX_AGE_SECONDS = 30 * 60
 class State(Enum):
     IDLE = "idle"                # no details yet
     FETCHING = "fetching"
+    CHECKING = "checking"        # looking for a file with the same name
     READY = "ready"              # details read; can download
     DOWNLOADING = "downloading"
     PAUSED = "paused"            # stopped or failed; can resume or cancel
@@ -43,6 +44,7 @@ class State(Enum):
 
 class OutcomeKind(Enum):
     FETCHED = "fetched"
+    CHECKED = "checked"
     COMPLETED = "completed"
     STOPPED = "stopped"
     FAILED = "failed"
@@ -54,6 +56,7 @@ class Outcome:
     info: VideoInfo | None = None
     result: DownloadResult | None = None
     error: EngineError | None = None
+    existing: Path | None = None  # a file the new download would clash with
 
 
 @dataclass(frozen=True)
@@ -157,6 +160,35 @@ class DownloadSession:
         info_json = self.info.raw_json if fresh else None
         return self._download_job(info_json, on_progress, on_status, fresh=True)
 
+    def begin_check(
+        self,
+        folder: Path,
+        name: str | None,
+        mode: DownloadMode = DownloadMode.VIDEO_AUDIO,
+        max_quality: int | None = None,
+    ) -> Job:
+        """Look for a file with the same name before downloading anything."""
+        self._require(State.READY)
+        url, connection = self._fetch_details
+        request = DownloadRequest(url, folder, name or None, connection=connection,
+                                  extra_args=self._extra_args, mode=mode,
+                                  max_quality=max_quality)
+        info_json = self.info.raw_json
+        job = self._new_job(lambda: Outcome(
+            OutcomeKind.CHECKED,
+            existing=self._engine.find_existing(request, info_json, stop)))
+        stop = self._stop
+        self.state = State.CHECKING
+        return job
+
+    @property
+    def source_id(self) -> str:
+        return self._source_id
+
+    def attach_store(self, store) -> None:
+        """Where to save this download from now on."""
+        self._store = store
+
     def restore(self, pending: PendingDownload) -> None:
         """Show a download saved by an earlier run as paused. Requests nothing."""
         self._require(State.IDLE)
@@ -189,6 +221,7 @@ class DownloadSession:
         on_progress: Callable[[Progress], None],
         on_status: Callable[[str], None],
         overwrite: bool = False,
+        name: str | None = None,
     ) -> Job | None:
         """Download the same request from the beginning. Returns None, changing
         nothing, if the old partial files can't be deleted."""
@@ -197,6 +230,8 @@ class DownloadSession:
         self._require(State.IDLE, State.READY, State.PAUSED)
         if not self._engine.discard_partial(self.request):
             return None
+        if name is not None:  # a new name never inherits "overwrite"
+            self.request = replace(self.request, name=name, overwrite=False)
         self.request = replace(self.request, streams=(),
                                overwrite=overwrite or self.request.overwrite)
         self._save()
@@ -246,7 +281,7 @@ class DownloadSession:
         While work is running this only asks it to stop; finish() cleans up.
         Returns False if partial files could not be deleted.
         """
-        if self.state in (State.FETCHING, State.DOWNLOADING):
+        if self.state in (State.FETCHING, State.CHECKING, State.DOWNLOADING):
             self._cancel_requested = True
             self._stop.set()
         elif self.state is State.PAUSED:
@@ -267,6 +302,10 @@ class DownloadSession:
                 self.state = State.READY
             else:
                 self.state = State.IDLE
+            return Report(outcome, cancelled)
+
+        if self.state is State.CHECKING:
+            self.state = State.READY
             return Report(outcome, cancelled)
 
         self._require(State.DOWNLOADING)

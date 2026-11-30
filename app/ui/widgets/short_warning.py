@@ -25,12 +25,19 @@ class ShortWarning(WrapLabel):
         self.linkActivated.connect(lambda _link: self.set_expanded(not self.expanded))
         self._render()
 
+    def set_text(self, short: str, details: str) -> None:
+        self._short, self._details = short, details
+        self.set_expanded(False)
+
     def set_expanded(self, expanded: bool) -> None:
         self.expanded = expanded
         self._render()
 
     def _render(self) -> None:
-        text = html.escape(self._short)
+        text = html.escape(self._short).replace("\n", "<br>")
+        if not self._details:
+            self.setText(text)
+            return
         if self.expanded:
             details = html.escape(self._details).replace("\n", "<br>")
             text += "<br><br>" + details + "<br>"

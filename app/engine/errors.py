@@ -18,6 +18,7 @@ class ErrorKind(Enum):
                    "the beginning.")
     DRM = "This content is copy-protected (DRM) and can't be downloaded."
     PLAYLIST = "This is a playlist link. Playlists aren't supported yet."
+    FILE_EXISTS = "A file with this name already exists. Nothing was changed."
     TOOL_MISSING = "A required tool is missing from the tools folder."
     TOOL_PROBLEM = "A download tool failed to run correctly."
     FILE_PROBLEM = "Couldn't save the file. Check the folder, permissions and disk space."

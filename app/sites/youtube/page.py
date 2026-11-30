@@ -22,15 +22,15 @@ class YouTubePage(DownloadFlowPage):
         layout.addWidget(self.video_info)
         layout.addWidget(self.format_options)
         layout.addWidget(self.destination)
-        layout.addWidget(self.cant_resume)
         layout.addWidget(self.action_row)
         layout.addWidget(self.progress)
         layout.addWidget(self.status)
+        layout.addWidget(self.error)
         layout.addStretch(1)
 
     def _update_view(self) -> None:
         super()._update_view()
-        # Like the connection box, it can't change during a fetch or download.
+        # Like the connection box, it can't change while work is running.
         self.remember_direct.setEnabled(not self.locked)
 
     def activated(self) -> None:
