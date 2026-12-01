@@ -1,7 +1,13 @@
 """All colors and styles live here, so themes are easy to change or add."""
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
+
+# Small images the style sheet needs. Qt wants forward slashes, and picks the
+# "@2x" versions by itself on scaled displays.
+_ASSETS = (Path(__file__).parent / "assets").as_posix()
 
 DARK = {
     "window": "#1e1f22", "sidebar": "#17181a", "field": "#2b2d31",
@@ -26,6 +32,12 @@ QLineEdit, QComboBox {{ background: {field}; border: 1px solid {border};
     border-radius: 6px; padding: 7px 9px; }}
 QLineEdit:focus, QComboBox:focus {{ border-color: {accent}; }}
 QLineEdit:disabled, QComboBox:disabled {{ color: {muted}; }}
+QComboBox {{ padding-right: 30px; }}
+QComboBox::drop-down {{ subcontrol-origin: border; subcontrol-position: center right;
+    width: 28px; border: none; background: transparent; }}
+QComboBox::down-arrow {{ image: url("{assets}/arrow_down.png");
+    width: 12px; height: 8px; }}
+QComboBox::down-arrow:disabled {{ image: url("{assets}/arrow_down_disabled.png"); }}
 QComboBox QAbstractItemView {{ background: {field};
     selection-background-color: {accent}; }}
 QPushButton {{ background: {button}; border: 1px solid {border};
@@ -61,4 +73,4 @@ def apply_theme(app: QApplication, colors: dict[str, str] = DARK) -> None:
     app.setStyle("Fusion")
     # Also asks Windows for a dark title bar.
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
-    app.setStyleSheet(_TEMPLATE.format(**colors))
+    app.setStyleSheet(_TEMPLATE.format(**colors, assets=_ASSETS))

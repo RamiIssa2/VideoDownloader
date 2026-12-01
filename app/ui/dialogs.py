@@ -1,6 +1,6 @@
 """Popups for the Downloads page: short questions, and one download's details."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QComboBox,
@@ -111,6 +111,7 @@ class DetailsDialog(QDialog):
         copy.clicked.connect(
             lambda: QGuiApplication.clipboard().setText(record.request.url))
         link_row = QHBoxLayout()
+        link_row.setSpacing(10)
         link_row.addWidget(self.link, 1)
         link_row.addWidget(copy)
         form.addRow(self.tr("Link"), link_row)
@@ -148,6 +149,11 @@ class DetailsDialog(QDialog):
         row.addWidget(close)
         layout.addLayout(row)
 
+    def _fit_later(self) -> None:
+        # Resize only after the layout has noticed the shown or hidden text.
+        # Resizing at once can ask Windows for a height that is too small.
+        QTimer.singleShot(0, self.adjustSize)
+
     def _show_connection(self) -> None:
         self.connection.setCurrentIndex(
             1 if self._record.request.connection is ConnectionMode.DIRECT else 0)
@@ -155,7 +161,6 @@ class DetailsDialog(QDialog):
     def _update_warning(self) -> None:
         self.warning.setVisible(
             self._record.request.connection is ConnectionMode.DIRECT)
-        self.adjustSize()
 
     def _on_connection(self) -> None:
         mode = ConnectionMode(self.connection.currentData())
@@ -165,3 +170,4 @@ class DetailsDialog(QDialog):
             self._show_connection()
             self.connection.setEnabled(False)
         self._update_warning()
+        self._fit_later()

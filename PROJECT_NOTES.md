@@ -159,7 +159,9 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
   - [x] Logs show: countdown retry 15 s after a failure; a missing stream stops Resume; the internet download finished after resuming
   - [x] HTTP 502/503/504 fix: 168 tests and tests A-C pass on my PC (including the original System proxy case); committed and pushed
   - [ ] Real YouTube download and long outage not tested
-- [ ] Milestone 5A: built (222 tests in Claude's environment); not yet tested on my PC
+- [x] Milestone 5A complete (tested 2026-12-01): 222 tests and tests 0-9 pass on my PC; committed and pushed. I like the table look
+  - [ ] Combined progress for separate video and audio not yet watched on a slow connection
+- [ ] 5A fixes: built (231 tests in Claude's environment); not yet tested on my PC
 
 Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
@@ -174,12 +176,27 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Apply `milestone5a.zip`, run the tests (expect 222) and the 5A tests below.
+1. Apply `fixes5a.zip`, run the tests (expect 231) and the fix checks below.
 2. If they pass: commit and push. Then confirm the 5B details and build it.
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
 
-## Milestone 5A (built 2026-12-01; not yet tested on my PC)
+## 5A fixes (built 2026-12-01; not yet tested on my PC)
+1. All dropdowns: no visible box around the arrow. The style is global (`app/ui/theme.py`), so new dropdowns get it too. The arrow is now the app's own image in `app/ui/assets/` (4 PNG files, normal and disabled; fixed colors, so a light theme will need its own). Packaging (M8) must include this folder.
+2. Details: space between the link field and Copy link.
+3. Sizes and speeds use B, KiB, MiB or GiB as suitable.
+4. `QWindowsWindow::setGeometry` warning: likely cause is Details resizing before its layout had updated, so Windows corrected the height by a few pixels (inferred, not reproduced). The resize now happens after the layout updates, and no longer while the window is being built.
+5. Logs: `yt-dlp finished` may show a path in `.incomplete` (before the move); `Download finished, file is at` shows the final path. The earlier path saved in the list was already the final one (from the code).
+
+Not checked in Claude's environment (no real Qt): dropdown appearance, Details spacing, the warning.
+
+### Fix checks
+- A: every dropdown (source, download type, quality, advanced connection, Details connection): arrow visible and sharp, no box around it, clicking the arrow opens the list; a disabled one (Details of a finished download) has a dimmer arrow.
+- B: Details: gap between the link field and Copy link.
+- C: internet download of a permitted file: slow speeds show in KiB/s.
+- D: restart the app, open Details of a paused download, switch Direct and System proxy several times: the window fits its text, with no terminal warning.
+
+## Milestone 5A (built and verified 2026-12-01)
 Checked in Claude's environment: 222 tests, and the window logic against a Qt stand-in. Not checked: the real window and icons, Windows (Recycle Bin, Explorer), and real yt-dlp (file-name check, per-stream progress, stop at 429).
 - `app/core/manager.py` (all downloads), `table_view.py` (cell contents), `combine.py` (combined progress), `messages.py`
 - `app/infra/history.py`: `%LOCALAPPDATA%\VideoDownloader\downloads.db`; imports and removes the old `pending.json`
@@ -343,7 +360,7 @@ Since 5A, source pages only cover the link and options stages (plus the file-nam
 ## 11. Known issues
 - Over HTTPS, a proxy's own 502-504 may be reported as a connection problem instead (not checked); it then follows the network retry rules.
 - yt-dlp's own retries: after a lost connection or 502-504 on a split stream, it tried the video 6 times, then the audio 6 times (about 65-75 s in local tests). The app's rules don't control these. For 429, 5A stops yt-dlp at the first report.
-- The window's dark look on this PC is not the app's own theme; the dark theme and theme setting are still to be built.
+- Only the dark theme exists; the theme setting (Light, follow Windows) is still to be built.
 
 Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matched same-named folders inside `app`; they are now limited to the project root.
 - Log redaction is a safety net: review logs before sharing (e.g. other sites may put tokens in URL paths).
@@ -402,3 +419,5 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-11-30 | Server-error fix passed testing; committed and pushed |
 | 2026-11-30 | Approved the Milestone 5 design: table layout, Details, popups, queue and warnings (5B), badges (5A), search and filters (5C), stop at first 429 |
 | 2026-12-01 | Milestone 5A built |
+| 2026-12-01 | Milestone 5A passed testing; committed and pushed |
+| 2026-12-01 | Fix dropdown arrows globally now; sizes and speeds change units |

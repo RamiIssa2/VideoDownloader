@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 from app.core.combine import ProgressCombiner
 from app.core.filenames import sanitize_filename
+from app.core.formatting import format_size
 from app.core.models import (
     ConnectionMode,
     DownloadMode,
@@ -283,6 +284,7 @@ class YtDlpEngine:
                     raise ProcessStopped from None
             else:
                 _remove_empty_dirs(request)
+                log.info("Download finished, file is at: %s", result.path)
                 return result
             finally:
                 if saved_info is not None:
@@ -419,7 +421,7 @@ class YtDlpEngine:
             elif line.startswith("[download] Resuming download at byte"):
                 position = line.rsplit(" ", 1)[-1]
                 if position.isdigit():
-                    on_status(f"Resuming from {int(position) / 1_048_576:.1f} MiB...")
+                    on_status(f"Resuming from {format_size(int(position))}...")
             elif line.startswith("[ExtractAudio]"):
                 on_status("Saving the audio...")
             elif line.startswith("[Merger]"):
@@ -462,7 +464,7 @@ class YtDlpEngine:
         if final_path is None and not already_existed:
             log.error("yt-dlp finished without reporting a file:\n%s", output)
             raise EngineError(ErrorKind.UNKNOWN, "No file was reported.")
-        log.info("Download finished: %s (already existed: %s)",
+        log.info("yt-dlp finished: %s (already existed: %s)",
                  final_path, already_existed)
         return DownloadResult(final_path, already_existed)
 

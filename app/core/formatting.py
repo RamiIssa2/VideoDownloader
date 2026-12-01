@@ -10,6 +10,11 @@ def format_duration(seconds: float) -> str:
 
 
 def format_size(size: int) -> str:
+    """A size in the unit that suits it. Speeds use this too, with "/s" added."""
+    if size < 1024:
+        return f"{size:.0f} B"
+    if size < 1023.5 * 1024:  # above this it would read "1024 KiB"
+        return f"{size / 1024:.0f} KiB"
     if size >= 1_073_741_824:
         return f"{size / 1_073_741_824:.2f} GiB"
     return f"{size / 1_048_576:.1f} MiB"
@@ -25,7 +30,7 @@ def format_progress(progress: Progress, separator: str = "  ") -> str:
             size += f" / {mark}{format_size(progress.total_bytes)}"
         parts.append(size)
     if progress.speed:
-        parts.append(f"{progress.speed / 1024:.0f} KiB/s")
+        parts.append(f"{format_size(int(progress.speed))}/s")
     if progress.eta_seconds is not None:
         parts.append(f"ETA {format_duration(progress.eta_seconds)}")
     return separator.join(parts)

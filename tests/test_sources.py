@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from app.core.formatting import format_progress
+from app.core.formatting import format_progress, format_size
 from app.core.models import ConnectionMode, DownloadRequest
 from app.engine.errors import EngineError, ErrorKind
 from app.engine.ytdlp import (
@@ -147,3 +147,22 @@ def test_new_settings(tmp_path):
     assert Settings(path).last_source == "youtube"
     path.write_text('{"youtube_remember_direct": "yes"}', encoding="utf-8")
     assert not settings.youtube_remember_direct
+
+
+@pytest.mark.parametrize("size, text", [
+    (0, "0 B"),
+    (900, "900 B"),
+    (1024, "1 KiB"),
+    (40 * 1024, "40 KiB"),
+    (1023 * 1024, "1023 KiB"),
+    (1024 * 1024 - 1, "1.0 MiB"),
+    (5 * 1_048_576, "5.0 MiB"),
+    (2 * 1_073_741_824, "2.00 GiB"),
+])
+def test_sizes_use_a_suitable_unit(size, text):
+    assert format_size(size) == text
+
+
+def test_slow_speed_is_not_shown_as_zero():
+    line = format_progress(parse_progress("PROGRESS|1048576|2097152|NA|40960|NA"))
+    assert "40 KiB/s" in line
