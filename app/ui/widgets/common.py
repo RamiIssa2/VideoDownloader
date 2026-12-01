@@ -17,6 +17,9 @@ class WrapLabel(QLabel):
         self._keep_height()
 
     def _keep_height(self) -> None:
+        # Apply the theme first. Until a label is shown it still has Qt's smaller
+        # default font, and would reserve too little height.
+        self.ensurePolished()
         self.setMinimumHeight(0)  # or the old minimum affects the new height
         height = self.heightForWidth(self.width())
         if height > 0:

@@ -161,7 +161,8 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
   - [ ] Real YouTube download and long outage not tested
 - [x] Milestone 5A complete (tested 2026-12-01): 222 tests and tests 0-9 pass on my PC; committed and pushed. I like the table look
   - [ ] Combined progress for separate video and audio not yet watched on a slow connection
-- [ ] 5A fixes: built (231 tests in Claude's environment); not yet tested on my PC
+- [x] 5A fixes A-C pass on my PC; committed and pushed
+- [ ] Details window warning: cause found, fix built, not yet tested on my PC
 
 Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
@@ -176,16 +177,16 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Apply `fixes5a.zip`, run the tests (expect 231) and the fix checks below.
-2. If they pass: commit and push. Then confirm the 5B details and build it.
+1. Apply `warningfix.zip`, run the tests (expect 231), run `scripts\dialog_probe.py` again (first section) and check D by hand.
+2. If it passes: delete the script, commit and push. Then confirm the 5B details and build it.
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
 
-## 5A fixes (built 2026-12-01; not yet tested on my PC)
+## 5A fixes (2026-12-01; items 1-3 and 5 verified and pushed)
 1. All dropdowns: no visible box around the arrow. The style is global (`app/ui/theme.py`), so new dropdowns get it too. The arrow is now the app's own image in `app/ui/assets/` (4 PNG files, normal and disabled; fixed colors, so a light theme will need its own). Packaging (M8) must include this folder.
 2. Details: space between the link field and Copy link.
 3. Sizes and speeds use B, KiB, MiB or GiB as suitable.
-4. `QWindowsWindow::setGeometry` warning: likely cause is Details resizing before its layout had updated, so Windows corrected the height by a few pixels (inferred, not reproduced). The resize now happens after the layout updates, and no longer while the window is being built.
+4. `QWindowsWindow::setGeometry` warning (fix awaiting test). The first fix (delaying the resize) didn't help. A temporary script run on my PC showed the hidden warning text reserving 16 px but needing 18 once shown, so the window's minimum height changed during the resize. Likely reason (inferred): it was measured before the theme font was applied. Fix: wrapped labels apply the theme before measuring (`app/ui/widgets/common.py`). If it fails, the fallback that gave no warning in the script is to keep space for the warning (leaves a small gap).
 5. Logs: `yt-dlp finished` may show a path in `.incomplete` (before the move); `Download finished, file is at` shows the final path. The earlier path saved in the list was already the final one (from the code).
 
 Not checked in Claude's environment (no real Qt): dropdown appearance, Details spacing, the warning.
@@ -421,3 +422,4 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-12-01 | Milestone 5A built |
 | 2026-12-01 | Milestone 5A passed testing; committed and pushed |
 | 2026-12-01 | Fix dropdown arrows globally now; sizes and speeds change units |
+| 2026-12-01 | 5A fixes A-C passed and were pushed; Details warning fixed separately |
