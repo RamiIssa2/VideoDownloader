@@ -164,7 +164,8 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - [x] 5A fixes A-C pass on my PC; committed and pushed
 - [x] Details window warning fixed: 231 tests, the script and check D pass on my PC; other pages look right; committed and pushed
 - [x] Milestone 5B: tests 1-11 and 258 tests pass on my PC (2026-12-02)
-- [ ] 5B fixes after testing (see "5B fixes"): fixes5b tested on my PC (259 pass; checks 2-5 pass; size jump remained); fixes5c tested on my PC (260 pass; numbering and Wikimedia pass; local size still jumped); fixes5d built (261 tests in Claude's environment), not yet tested on my PC
+- [x] 5B fixes (fixes5b, 5c, 5d; see "5B fixes"): tested on my PC, 261 tests pass; committed and pushed (2026-12-02)
+- [ ] Milestone 5C (search and filters): built (270 tests in Claude's environment); not yet tested on my PC
 
 Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
@@ -179,12 +180,12 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Apply `fixes5d.zip`, run the tests (expect 261) and the checks given in the chat.
-2. If they pass: commit and push. Then 5C (search and filters).
+1. Apply `milestone5c.zip`, run the tests (expect 270) and the 5C tests given in the chat.
+2. If they pass: commit and push. Then Milestone 6 (playlists).
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
 
-## 5B fixes (2026-12-02; not yet tested on my PC)
+## 5B fixes (2026-12-02; tested and pushed)
 Found in 5B testing:
 1. A download that started after waiting showed no percentage (looping bar), and its total size rose with the downloaded size, then fell. Cause: a waiting download started without reading its details first, so no sizes were known (yt-dlp's own estimate was used). Now it reads its details first, like a new download (no extra request: yt-dlp no longer reads them again). `app/core/session.py`. Covered by a test that fails without the fix.
 2. The rename message and the hold warnings no longer push the table down. They float over the top right of the Downloads page (`app/ui/widgets/floating.py`): messages fade after about 7 s (2 s fade); hold cards stay until solved, with Retry now and See more. All page messages (not only the rename one) now work this way.
@@ -323,7 +324,7 @@ Command for test 7 (in `$env:TEMP\vdtest`, with `$ffmpeg` set as in the merge te
 
     & $ffmpeg -y -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 20 -map 0:v -map 1:a -c:v libx264 -pix_fmt yuv420p -b:v 1500k -g 60 -c:a aac -b:a 128k -adaptation_sets "id=0,streams=v id=1,streams=a" -f dash manifest.mpd
 
-## Milestone 5: Downloads page and queue design (all points approved 2026-11-30; 5A done, 5B built, 5C to do)
+## Milestone 5: Downloads page and queue design (all points approved 2026-11-30; 5A and 5B done, 5C next)
 Agreed as proposed: points 1-3, 6, 7 (two steps; navigation; list content except layout; saved data; existing-file check) and 8 ("New download" is always enabled from 5B). Point 5 agreed with Remove from list for missing files.
 
 My layout request: a table with these columns:
@@ -378,7 +379,7 @@ These fill gaps in the approved design above. All approved (including 5D).
 My concern: it isn't clear that clicking the name opens Details. My idea: a guide that plays the first time the app opens, replayable from a Help tab (later milestone).
 1. An always-visible (i) button, named "Details" on hover and for screen readers; clicking the name still works. My comment: it stays visible at the end of the file name, and long names are cut with "..." (placement on the left is taken by the website badge). Claude's suggestions, awaiting my approval:
    - 1A (approved). Put (i) right after the name. When the name is too long, it is cut with "..." and (i) stays at the cell's right edge. Hovering over a cut name shows it in full.
-   - 1B (approved). Keep a final number such as " (1)" visible when cutting a name ("A very long na... (1)").
+   - 1B (approved, then reversed 2026-12-02): a final number such as " (1)" is NOT kept visible; names are cut with "..." only.
 2. (Approved) On hover, the name is underlined with a hand cursor.
 3. (Approved) The guide and Help tab go in M7. It plays automatically the first time only, can be skipped and replayed from Help; the app stays clear without it.
 
@@ -386,6 +387,21 @@ My concern: it isn't clear that clicking the name opens Details. My idea: a guid
 - Website icon before the name (5A), worked out from the link with no requests; name on hover. Original neutral badges (e.g. "YT", globe, course, series), not copies of logos and not downloaded from sites.
 - Search by title or file name (5C, after the queue).
 - Filters: website, status, type, file format (5C). Save these fields from 5A. "Clear history" still covers all finished entries and says so.
+
+### 5C design (approved 2026-12-03)
+1. Search box above the table, filters as I type; looks in title, file name and website name; ignores case; local only (no requests).
+2. "Filters" button opens a small panel: Website, Status, Type (video with audio / audio only / video without audio), File format; each lists only values that exist in the list. Several choices in a group let a row through if it matches any; every active group and the search must match.
+3. "Clear" appears when anything is active; the Filters button shows how many filter groups are on.
+4. Visibility:
+   - 4A. Checkbox "Keep unfinished downloads visible" (on by default): running, waiting, paused, on hold and error rows stay in the list whatever the search and filters say.
+   - 4B. A row that causes a queue warning (429, sign-in...) is always visible, even with the box off.
+   - 4C. A finished download is judged by the filters like any finished row; if it doesn't match, it leaves the list and a fading message says "Finished: <name> (hidden by the current filters)".
+   - 4D. "Showing 12 of 40" = 12 rows shown of 40 in the list; it appears only while something is hidden. If nothing matches: "No downloads match." with a button to clear.
+5. Search and filters are not remembered when the app closes.
+6. "Clear history" still removes all finished entries, including hidden ones, and the confirmation says how many.
+7. Ctrl+F focuses the search box; Esc clears it.
+Code: `app/core/filters.py` (rules, no UI), `app/ui/widgets/filter_bar.py` (search row and panel), `app/ui/downloads_page.py` (rows are hidden, not rebuilt). The floating warnings now sit below the search row.
+Not checked in Claude's environment (no real Qt): the look and position of the panel, Ctrl+F, Esc, the real hiding of rows.
 
 ## Source and page design (approved)
 Since 5A, source pages only cover the link and options stages (plus the file-name check); downloading, pausing and results happen on the Downloads page.
@@ -490,5 +506,7 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-12-01 | Approved 5D: a duplicate popup never applies the new connection or name; all 5B details agreed |
 | 2026-12-01 | Approved the (i) Details button right after the name, and cutting long names while keeping a final number |
 | 2026-12-02 | Milestone 5B built; tests 1-11 passed |
+| 2026-12-03 | Approved the 5C design; 5C built |
+| 2026-12-02 | Total size from the video's details is kept fixed while downloading (5d); 5B committed and pushed |
 | 2026-12-02 | Warnings float over the page (messages fade, hold cards stay); long names are cut without keeping "(1)"; waiting downloads read details first |
 | 2026-12-01 | Underline the name on hover; first-run guide and Help tab in M7 |

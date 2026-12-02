@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QFile, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.filenames import sanitize_filename
+from app.core.filters import RecordFilter, options
 from app.core.manager import NOT_RESUMABLE
 from app.core.models import ConnectionMode, RecordState
 from app.core.messages import ago_text, hold_text
@@ -34,6 +35,7 @@ from app.ui.downloads_controller import DownloadsController
 from app.ui.icons import icon
 from app.ui.theme import DARK
 from app.ui.widgets.common import plain_label
+from app.ui.widgets.filter_bar import FilterBar
 from app.ui.widgets.floating import FloatingPanel
 from app.ui.widgets.name_cell import NameCell
 from app.ui.widgets.short_warning import ShortWarning
@@ -179,6 +181,8 @@ class DownloadsPage(QWidget):
         self._order: list[int] = []
         self._missing: set[int] = set()
         self._popup_open = False
+        self._unfinished: set[int] | None = None  # to notice hidden finishes
+        self.filter = RecordFilter()  # not remembered when the app closes
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 22, 28, 22)
@@ -202,6 +206,12 @@ class DownloadsPage(QWidget):
         self.new_button.clicked.connect(lambda _checked=False: self.new_requested.emit())
         top.addWidget(self.new_button)
         layout.addLayout(top)
+        self.filter_bar = FilterBar(self.filter)
+        self.filter_bar.changed.connect(self.apply_filter)
+        self.filter_bar.clear_requested.connect(self.clear_filter)
+        layout.addWidget(self.filter_bar)
+        QShortcut(QKeySequence.StandardKey.Find, self,
+                  activated=self.filter_bar.focus_search)
 
         # Warnings float over the page, so they never push the table down.
         # One card for each reason that keeps waiting downloads from starting
@@ -214,6 +224,16 @@ class DownloadsPage(QWidget):
         self.empty.setText(self.tr(
             "No downloads yet. Click New download to start."))
         layout.addWidget(self.empty)
+        self.no_match = QWidget()
+        no_match = QVBoxLayout(self.no_match)
+        no_match.setContentsMargins(0, 8, 0, 0)
+        no_match_text = plain_label("muted")
+        no_match_text.setText(self.tr("No downloads match."))
+        no_match_clear = QPushButton(self.tr("Clear search and filters"))
+        no_match_clear.clicked.connect(lambda _checked=False: self.clear_filter())
+        no_match.addWidget(no_match_text)
+        no_match.addWidget(no_match_clear, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(self.no_match)
 
         self.table = QTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels(
@@ -251,7 +271,10 @@ class DownloadsPage(QWidget):
         self.toast.show_text(text)
 
     def _place_floating(self) -> None:
-        self.floating.place(self.width(), self.new_button.geometry().bottom() + 12)
+        # Below the search row, over the top right of the table.
+        above = (self.filter_bar if self.filter_bar.isVisible()
+                 else self.new_button)
+        self.floating.place(self.width(), above.geometry().bottom() + 8)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -276,12 +299,50 @@ class DownloadsPage(QWidget):
         for record in records:
             self._rows[record.id].show(build_row(
                 record, self._manager, record.id in self._missing))
-        self.empty.setVisible(not records)
-        self.table.setVisible(bool(records))
-        self._stretch.setVisible(not records)
         self.clear_button.setVisible(self._manager.has_finished)
+        self.filter_bar.set_options(
+            options(records, self._manager, self._missing))
+        self.apply_filter()
         self._show_queue_button()
         self._show_holds()
+
+    def apply_filter(self) -> None:
+        """Hide the rows that the search and filters leave out. The rows stay in
+        the table, so nothing is rebuilt."""
+        manager, flt = self._manager, self.filter
+        records = manager.records
+        shown = 0
+        hidden_rows = {}
+        for index, record in enumerate(records):
+            visible = flt.shows(record, manager, record.id in self._missing)
+            self.table.setRowHidden(index, not visible)
+            shown += visible
+            if not visible:
+                hidden_rows[record.id] = record
+        self.filter_bar.setVisible(bool(records))
+        self.filter_bar.show_state(shown, len(records))
+        self.empty.setVisible(not records)
+        self.no_match.setVisible(bool(records) and shown == 0)
+        self.table.setVisible(shown > 0)
+        self._stretch.setVisible(shown == 0)
+        self._tell_about_hidden_finishes(hidden_rows)
+
+    def _tell_about_hidden_finishes(self, hidden: dict) -> None:
+        """A download that just finished and doesn't match the filters leaves
+        the list; say so, so that it doesn't seem to vanish."""
+        unfinished = {r.id for r in self._manager.records if r.is_unfinished}
+        before, self._unfinished = self._unfinished, unfinished
+        for record_id in (before or set()) - unfinished:
+            record = hidden.get(record_id)
+            if record is not None and not record.is_unfinished:
+                name = record.file_path.stem if record.file_path else record.file_name
+                self.show_message(self.tr(
+                    "Finished: {} (hidden by the current filters)").format(name))
+
+    def clear_filter(self) -> None:
+        self.filter.clear()
+        self.filter_bar.reset_text()
+        self.apply_filter()
 
     def _show_queue_button(self) -> None:
         manager = self._manager
@@ -547,8 +608,11 @@ class DownloadsPage(QWidget):
     def clear_history(self) -> None:
         choice = self._choose(
             self.tr("Clear history"),
-            self.tr("Remove all finished downloads from the list? Their files "
-                    "are kept."), "", [("clear", self.tr("Clear history"))])
+            self.tr("Remove all {} finished downloads from the list, including "
+                    "any hidden by the search or filters? Their files are "
+                    "kept.").format(sum(1 for r in self._manager.records
+                                        if not r.is_unfinished)),
+            "", [("clear", self.tr("Clear history"))])
         if choice == "clear":
             self._manager.clear_history()
             self.check_files()

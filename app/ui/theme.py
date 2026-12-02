@@ -58,6 +58,8 @@ QLabel#tip {{ background: {accent}; color: white; border-radius: 6px;
 QProgressBar {{ background: {field}; border: none; border-radius: 5px;
     min-height: 10px; max-height: 10px; }}
 QProgressBar::chunk {{ background: {accent}; border-radius: 5px; }}
+QFrame#filterPanel {{ background: {field}; border: 1px solid {border};
+    border-radius: 8px; }}
 QPushButton#quiet {{ background: transparent; color: {muted}; }}
 QPushButton#quiet:hover {{ color: {text}; }}
 QTableWidget {{ background: {window}; border: none;
