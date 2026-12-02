@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from app.core.combine import ProgressCombiner
-from app.core.manager import Activity, DownloadManager
+from app.core.manager import QUEUED, Activity, DownloadManager
 from app.core.messages import error_text
 from app.core.models import (
     ConnectionMode,
@@ -104,12 +104,14 @@ class World:
         self.settings = Settings(tmp_path / "data" / "settings.json")
         self.database = tmp_path / "data" / "downloads.db"
         self.folder = tmp_path / "out"
+        self.now = time.time()
         self.manager = self.open()
 
     def open(self, pending=None):
         manager = DownloadManager(
             self.engine, HistoryStore(self.database), self.settings)
         manager.load(pending)
+        manager._clock = lambda: self.now  # tests move time by hand
         return manager
 
     def ready(self, url=URL, source="video_link"):
@@ -120,10 +122,15 @@ class World:
         session.finish(session.begin_fetch(url, ConnectionMode.DIRECT)())
         return session
 
-    def add(self, *script, name="n", source="video_link"):
+    def add(self, *script, name="n", source="video_link", later=True, url=URL,
+            mode=DownloadMode.VIDEO_AUDIO, folder=None):
+        """later: enough time has passed since the last download, so the
+        website's gap doesn't make this one wait."""
+        if later:
+            self.now += 31
         self.site.script = list(script)
         job = self.manager.add(
-            self.ready(source=source), self.folder, name, DownloadMode.VIDEO_AUDIO,
+            self.ready(url, source=source), folder or self.folder, name, mode,
             720, False, self.manager.on_progress, self.manager.on_status)
         return job
 
@@ -161,7 +168,7 @@ def test_the_database_holds_no_media_addresses(world):
 def test_progress_is_combined_and_survives_reopening(world):
     job = world.add("stop")
     manager = world.manager
-    assert manager.activity is Activity.STARTING and not manager.can_add
+    assert manager.activity is Activity.STARTING
     record = world.run(job).record
     # 450 bytes of the 900-byte video, out of 1000 for video and audio.
     assert (record.downloaded, record.total, record.percent) == (450, 1000, 45.0)
@@ -186,10 +193,11 @@ def test_a_download_cut_off_by_a_crash_comes_back_paused(world):
     assert again.active_id is None and again.can_resume(again.records[0].id)
 
 
-def test_only_one_unfinished_download_for_now(world):
-    world.run(world.add("stop"))
-    with pytest.raises(RuntimeError):
-        world.add("ok")
+def test_a_second_download_waits_its_turn(world):
+    first = world.add("ok", name="one")
+    assert world.add("ok", name="two") is QUEUED
+    assert [r.request.name for r in world.manager.records] == ["two", "one"]
+    assert world.manager.queue == [world.manager.records[0].id]
 
 
 def test_resume_after_reopening_finishes(world):
@@ -223,16 +231,15 @@ def test_a_failure_is_shown_as_an_error_and_can_be_retried(world):
     assert world.manager.can_resume(record.id)
 
 
-def test_an_existing_file_needs_overwrite_or_a_new_name(world):
-    record = world.run(world.add("exists")).record
-    assert record.error_kind == "FILE_EXISTS"
-    assert not world.manager.can_resume(record.id)
-    world.manager = world.open()
-    assert not world.manager.can_resume(record.id)
+def test_a_file_that_appears_is_kept_and_the_new_one_is_numbered(world):
+    first = world.run(world.add("exists"))
+    record = first.record
+    assert first.renamed and record.request.name == "n (1)"
+    assert record.renamed_from == "n" and world.manager.queue == [record.id]
     world.site.script = ["ok"]
-    job = world.manager.start_again(record.id, nothing, nothing, name="other")
+    job = world.manager.next_job(nothing, nothing)  # no waiting: it was renamed
     done = world.run(job).record
-    assert done.file_path.name == "other.mp4" and not done.request.overwrite
+    assert done.file_path.name == "n (1).mp4" and not done.request.overwrite
 
 
 def test_overwrite_after_an_existing_file(world):

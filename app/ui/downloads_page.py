@@ -3,9 +3,10 @@
 import logging
 import subprocess
 import sys
+import time
 from pathlib import Path
 
-from PySide6.QtCore import QFile, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QFile, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import (
 from app.core.filenames import sanitize_filename
 from app.core.manager import NOT_RESUMABLE
 from app.core.models import ConnectionMode, RecordState
+from app.core.messages import ago_text, hold_text
 from app.core.table_view import Action, Bar, Row, build_row, record_error
 from app.engine.errors import ErrorKind
 from app.ui.dialogs import ChoiceDialog, DetailsDialog
@@ -32,6 +34,9 @@ from app.ui.downloads_controller import DownloadsController
 from app.ui.icons import icon
 from app.ui.theme import DARK
 from app.ui.widgets.common import plain_label
+from app.ui.widgets.floating import FloatingPanel
+from app.ui.widgets.name_cell import NameCell
+from app.ui.widgets.short_warning import ShortWarning
 
 log = logging.getLogger(__name__)
 
@@ -108,6 +113,11 @@ class _RowWidgets:
         self.open.clicked.connect(lambda _checked=False: page.open_file(record_id))
         table.setCellWidget(index, _PERCENT, _centered(self.percent, self.open))
 
+        self.name_cell = NameCell(page.tr("Details"))
+        self.name_cell.details_requested.connect(
+            lambda: page.show_details(record_id))
+        table.setCellWidget(index, _NAME, self.name_cell)
+
         self.items = {}
         for column in (_NAME, _SIZE, _SPEED, _TIME):
             item = QTableWidgetItem()
@@ -149,10 +159,10 @@ class _RowWidgets:
         self.open.setVisible(finished)
         self.open.setEnabled(bool(row.can_open))
 
-        name = self.items[_NAME]
-        name.setText(row.name)
-        name.setIcon(icon(row.badge))
-        name.setToolTip(f"{row.website}\n{row.name}\nClick for details")
+        tip = f"{row.website}\n{row.name}"
+        if row.note:
+            tip += f"\n{row.note}"
+        self.name_cell.show_row(row.name, row.badge, tip)
         self.items[_SIZE].setText(row.size)
         self.items[_SPEED].setText(row.speed)
         self.items[_TIME].setText(row.time)
@@ -178,6 +188,11 @@ class DownloadsPage(QWidget):
         heading.setObjectName("pageTitle")
         top.addWidget(heading)
         top.addStretch(1)
+        self.queue_button = QPushButton()
+        self.queue_button.setObjectName("quiet")
+        self.queue_button.clicked.connect(
+            lambda _checked=False: self._toggle_queue())
+        top.addWidget(self.queue_button)
         self.clear_button = QPushButton(self.tr("Clear history"))
         self.clear_button.setObjectName("quiet")
         self.clear_button.clicked.connect(lambda _checked=False: self.clear_history())
@@ -188,12 +203,13 @@ class DownloadsPage(QWidget):
         top.addWidget(self.new_button)
         layout.addLayout(top)
 
-        self.reason = plain_label("muted")
-        self.reason.setText(self.tr(
-            "Finish or cancel the current download to start another."))
-        layout.addWidget(self.reason)
-        self.message = plain_label("warning")
-        layout.addWidget(self.message)
+        # Warnings float over the page, so they never push the table down.
+        # One card for each reason that keeps waiting downloads from starting
+        # (it stays until solved), and a message that fades by itself.
+        self.floating = FloatingPanel(self)
+        self.toast = self.floating.toast
+        self.toast.changed.connect(self._place_floating)
+        self._hold_bars: dict[str, dict] = {}
         self.empty = plain_label("muted")
         self.empty.setText(self.tr(
             "No downloads yet. Click New download to start."))
@@ -232,8 +248,14 @@ class DownloadsPage(QWidget):
     # ----- showing -----
 
     def show_message(self, text: str) -> None:
-        self.message.setText(text)
-        self.message.setVisible(bool(text))
+        self.toast.show_text(text)
+
+    def _place_floating(self) -> None:
+        self.floating.place(self.width(), self.new_button.geometry().bottom() + 12)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._place_floating()
 
     def check_files(self) -> None:
         """Look on this PC for moved or deleted files, then redraw."""
@@ -258,10 +280,126 @@ class DownloadsPage(QWidget):
         self.table.setVisible(bool(records))
         self._stretch.setVisible(not records)
         self.clear_button.setVisible(self._manager.has_finished)
-        self.new_button.setEnabled(self._manager.can_add)
-        self.reason.setVisible(not self._manager.can_add)
+        self._show_queue_button()
+        self._show_holds()
+
+    def _show_queue_button(self) -> None:
+        manager = self._manager
+        self.queue_button.setVisible(manager.queue_active or manager.queue_paused)
+        if manager.queue_paused:
+            self.queue_button.setText(self.tr("Resume queue"))
+            self.queue_button.setToolTip(self.tr(
+                "Start the waiting downloads again."))
+        else:
+            self.queue_button.setText(self.tr("Pause queue"))
+            self.queue_button.setToolTip(self.tr(
+                "Pause the running download and start nothing else."))
+
+    def _toggle_queue(self) -> None:
+        if self._popup_open:
+            return
+        if self._manager.queue_paused:
+            self._controller.resume_queue()
+        else:
+            self._controller.pause_queue()
+
+    def _show_holds(self) -> None:
+        """A warning bar for each reason that holds waiting downloads."""
+        now = time.time()
+        shown = {}
+        for hold in self._manager.active_holds():
+            if self._manager.waiting_on(hold):
+                shown[hold.scope] = hold
+        for scope in [s for s in self._hold_bars if s not in shown]:
+            bar = self._hold_bars.pop(scope)
+            self.floating.remove_card(bar["widget"])
+        for scope, hold in shown.items():
+            key = (hold.kind, hold.record_id)
+            bar = self._hold_bars.get(scope)
+            if bar is None:
+                bar = self._new_hold_bar(scope)
+                self._hold_bars[scope] = bar
+            bar["hold"] = hold
+            if bar["key"] != key:  # only then: it would close "See more"
+                bar["key"] = key
+                bar["warning"].set_text(*hold_text(hold.kind, hold.site))
+            since = None if hold.since is None else now - hold.since
+            bar["ago"].setText(ago_text(since))
+        self._place_floating()
+
+    def _new_hold_bar(self, scope: str) -> dict:
+        widget = QWidget()
+        widget.setObjectName("card")
+        widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        row = QHBoxLayout(widget)
+        row.setContentsMargins(14, 10, 14, 10)
+        row.setSpacing(12)
+        warning = ShortWarning("", "")
+        # "See more" changes the card's height.
+        warning.linkActivated.connect(
+            lambda _link: QTimer.singleShot(0, self._place_floating))
+        ago = plain_label("muted")
+        retry = QPushButton(self.tr("Retry now"))
+        retry.clicked.connect(lambda _checked=False: self._retry_hold(scope))
+        side = QVBoxLayout()
+        side.addWidget(retry)
+        side.addWidget(ago)
+        side.addStretch(1)
+        row.addWidget(warning, 1)
+        row.addLayout(side)
+        self.floating.add_card(widget)
+        return {"widget": widget, "warning": warning, "ago": ago, "key": None,
+                "hold": None}
+
+    def _retry_hold(self, scope: str) -> None:
+        bar = self._hold_bars.get(scope)
+        if bar is None or bar["hold"] is None or self._popup_open:
+            return
+        hold = bar["hold"]
+        if hold.needs_confirmation(time.time()):
+            choice = self._choose(
+                self.tr("Retry now"),
+                self.tr("It may be less than an hour since {} limited "
+                        "requests. Trying again sooner can make it limit them "
+                        "longer. Retry now anyway?").format(hold.site),
+                "", [("retry", self.tr("Retry now"))])
+            if choice != "retry":
+                return
+        self._controller.resume(hold.record_id)
 
     # ----- actions -----
+
+    def select_record(self, record_id: int) -> None:
+        """Highlight one row (used by the duplicate popup)."""
+        if record_id in self._order:
+            row = self._order.index(record_id)
+            self.table.selectRow(row)
+            self.table.scrollToItem(self.table.item(row, _NAME))
+
+    def ask_duplicate(self, record, new_connection) -> str | None:
+        """The popup for a download that is already in the list. Returns
+        "resume", "error", "show", or None for Close."""
+        manager = self._manager
+        names = {ConnectionMode.DIRECT: self.tr("Direct"),
+                 ConnectionMode.SYSTEM_PROXY: self.tr("System proxy")}
+        text = self.tr("This download is already in the list.")
+        old = record.request.connection
+        if old is not new_connection:
+            text += "\n" + self.tr(
+                "It uses {}, not the {} connection you just chose. It keeps "
+                "{}. To change it, open its Details first.").format(
+                    names[old], names[new_connection], names[old])
+        if (record.id == manager.active_id or manager.is_waiting(record.id)
+                or manager.retry_waiting(record.id)):
+            choices = [("show", self.tr("Show in list"))]
+        elif record.state is RecordState.ERROR:
+            choices = [("error", self.tr("Show error"))]
+        else:
+            choices = [("resume", self.tr("Resume existing"))]
+        if (choices[0][0] != "show" and old is ConnectionMode.DIRECT):
+            text += "\n" + self.tr(
+                "Direct is selected. It may expose your own IP address.")
+        return self._choose(self.tr("Already in the list"), text, "", choices)
 
     def _on_cell(self, row: int, column: int) -> None:
         item = self.table.item(row, _NAME)

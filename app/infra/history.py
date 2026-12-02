@@ -26,7 +26,7 @@ _COLUMNS = (
     "source_id", "title", "url", "folder", "name", "mode", "max_quality",
     "connection", "overwrite", "streams", "state", "error_kind", "error_detail",
     "file_path", "downloaded", "total", "total_is_estimate", "size", "created",
-    "finished",
+    "finished", "queue_pos", "renamed_from",
 )
 _CREATE = (
     "CREATE TABLE IF NOT EXISTS downloads ("
@@ -35,7 +35,7 @@ _CREATE = (
     "connection TEXT, overwrite INTEGER, streams TEXT, state TEXT, "
     "error_kind TEXT, error_detail TEXT, file_path TEXT, downloaded INTEGER, "
     "total INTEGER, total_is_estimate INTEGER, size INTEGER, created REAL, "
-    "finished REAL)"
+    "finished REAL, queue_pos INTEGER DEFAULT 0, renamed_from TEXT)"
 )
 
 
@@ -67,6 +67,12 @@ class HistoryStore:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as db, db:
             db.execute(_CREATE)
+            # Lists made by earlier versions lack the newer columns.
+            have = {row[1] for row in db.execute("PRAGMA table_info(downloads)")}
+            for column, kind in (("queue_pos", "INTEGER DEFAULT 0"),
+                                 ("renamed_from", "TEXT")):
+                if column not in have:
+                    db.execute(f"ALTER TABLE downloads ADD COLUMN {column} {kind}")
 
     def save(self, record: DownloadRecord) -> bool:
         """Add or update a record. A new one gets its id. False if not saved."""
@@ -81,7 +87,8 @@ class HistoryStore:
             record.state.name, record.error_kind, record.error_detail,
             None if record.file_path is None else str(record.file_path),
             record.downloaded, record.total, int(record.total_is_estimate),
-            record.size, record.created, record.finished,
+            record.size, record.created, record.finished, record.queue_pos,
+            record.renamed_from,
         )
         columns = ", ".join(_COLUMNS)
         marks = ", ".join("?" * len(_COLUMNS))
@@ -157,4 +164,6 @@ def _record(row: sqlite3.Row) -> DownloadRecord:
         size=row["size"],
         created=float(row["created"] or 0),
         finished=row["finished"],
+        queue_pos=int(row["queue_pos"] or 0),
+        renamed_from=row["renamed_from"],
     )

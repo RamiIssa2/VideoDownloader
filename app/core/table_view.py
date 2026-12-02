@@ -9,8 +9,7 @@ from app.core.manager import Activity, DownloadManager
 from app.core.messages import error_text
 from app.core.models import ConnectionMode, DownloadRecord, RecordState
 from app.engine.errors import ErrorKind
-from app.sites.base import web_host
-from app.sites.youtube.rules import is_youtube_link
+from app.sites.info import website  # noqa: F401  (also imported from here)
 
 DASH = "—"
 
@@ -49,14 +48,7 @@ class Row:
     size: str = DASH
     speed: str = DASH
     time: str = DASH
-
-
-def website(url: str) -> tuple[str, str]:
-    """(icon id, website name), worked out from the link alone."""
-    if is_youtube_link(url):
-        return "youtube", "YouTube"
-    host = web_host(url) or ""
-    return "web", host.removeprefix("www.") or "Website"
+    note: str = ""                # extra hover text
 
 
 def finished_time(when: float | None, now: float | None = None) -> str:
@@ -84,7 +76,9 @@ def build_row(
     badge, site = website(record.request.url)
     name = (record.file_path.stem if record.file_path
             else record.request.name or record.title)
-    common = dict(name=name, badge=badge, website=site)
+    note = (f"Renamed from “{record.renamed_from}”: a file with that name "
+            "appeared." if record.renamed_from else "")
+    common = dict(name=name, badge=badge, website=site, note=note)
 
     if not record.is_unfinished:
         return Row(
@@ -133,8 +127,21 @@ def build_row(
                    second_hint="", status=status, bar=bar, speed=speed,
                    time=time_left, **common)
 
-    # Another download is running: this one can't start until it stops.
-    free = manager.active_id is None
+    # Not running. If another one is, a resumed download waits for its turn.
+    if manager.active_id is not None:
+        ip_note += " (waits for the running download)"
+    if manager.is_waiting(record.id):
+        hold = manager.hold_for(record)
+        left = manager.gap_left(record)
+        if hold is not None:
+            status = "On hold"
+        elif left:
+            status = f"Waiting {left} s"
+        else:
+            status = "Waiting"
+        paused_bar = Bar.PAUSED if record.downloaded is not None else Bar.NONE
+        return Row(second=Action.PAUSE, second_enabled=True, second_hint="",
+                   status=status, bar=paused_bar, **common)
     if manager.retry_waiting(record.id):
         return Row(second=Action.RETRY, second_enabled=True, second_hint=ip_note,
                    status=f"Retrying in {manager.retry.remaining} s",
@@ -142,5 +149,5 @@ def build_row(
     if record.state is RecordState.ERROR:
         return Row(second=Action.RETRY, second_enabled=True, second_hint=ip_note,
                    status="Error", is_error=True, **common)
-    return Row(second=Action.RESUME, second_enabled=free, second_hint=ip_note,
+    return Row(second=Action.RESUME, second_enabled=True, second_hint=ip_note,
                status="Paused", bar=Bar.PAUSED, **common)

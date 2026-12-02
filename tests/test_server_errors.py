@@ -2,6 +2,7 @@
 
 import importlib.util
 import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -168,6 +169,26 @@ def test_the_local_test_server_fails_only_when_asked(tmp_path):
             assert caught.value.code == code
         (tmp_path / module.CONTROL_FILE).unlink()
         assert opener.open(url, timeout=5).read() == b"hello"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_local_test_server_can_be_slowed_down(tmp_path):
+    path = Path(__file__).parents[1] / "scripts" / "flaky_server.py"
+    spec = importlib.util.spec_from_file_location("flaky_server", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    data = b"x" * 40_000
+    (tmp_path / "a.bin").write_bytes(data)
+    server = module.make_server(tmp_path, 0, rate_kb=100)  # about 0.4 seconds
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/a.bin"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        started = time.monotonic()
+        assert opener.open(url, timeout=10).read() == data
+        assert time.monotonic() - started >= 0.3
     finally:
         server.shutdown()
         server.server_close()

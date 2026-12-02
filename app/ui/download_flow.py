@@ -26,6 +26,7 @@ from app.core.filenames import sanitize_filename
 from app.core.formatting import describe_video
 from app.core.messages import error_text
 from app.core.models import DownloadMode
+from app.core.naming import name_in_use, numbered_name
 from app.core.session import DownloadSession, OutcomeKind, State
 from app.infra.settings import Settings
 from app.sites.base import Source
@@ -77,6 +78,8 @@ class DownloadFlowPage(QWidget):
         self._session = new_session()
         self._settings = settings
         self._declined_link: str | None = None
+        # Set by the window: does a download in the list already use this name?
+        self.name_in_list: Callable[[Path, str], bool] = lambda folder, name: False
         self._choice: tuple | None = None  # folder, name, type, quality
 
         self._runner = JobRunner(self)
@@ -291,9 +294,19 @@ class DownloadFlowPage(QWidget):
         self._show_status("")
         self._update_view()
 
-    def rejected(self) -> None:
+    def name_taken(self, free_name: str) -> None:
+        """Another download in the list will use this file name. Nothing was
+        added; a free name is suggested."""
+        self.destination.name.setText(free_name)
+        self.destination.name.setFocus()
+        self.destination.name.selectAll()
         self._show_status(self.tr(
-            "Finish or cancel the current download to start another."))
+            "Another download in the list will use that file name. A free name "
+            "was filled in; change it if you like, then click Download."))
+
+    @property
+    def session(self) -> DownloadSession:
+        return self._session
 
     # ----- results from the background thread -----
 
@@ -324,6 +337,12 @@ class DownloadFlowPage(QWidget):
         elif self._ask_overwrite(existing):
             self._hand_over(True)
         else:
+            folder, name = self._choice[0], self._choice[1]
+            base = name or (existing.stem if existing else "")
+            if base:  # offer the first free "name (1)"
+                self.destination.name.setText(numbered_name(
+                    base, lambda n: name_in_use(folder, n)
+                    or self.name_in_list(folder, n)))
             self.destination.name.setFocus()
             self.destination.name.selectAll()
             self._show_status(

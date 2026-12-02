@@ -4,7 +4,7 @@ from contextlib import contextmanager
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
-from app.core.manager import DownloadManager
+from app.core.manager import QUEUED, DownloadManager
 from app.ui.job_runner import JobRunner
 
 
@@ -34,11 +34,17 @@ class DownloadsController(QObject):
             self.manager.holds -= 1
 
     def _run(self, job) -> bool:
+        """True if the download started or was queued."""
         if job is None:
             return False
-        self.runner.start(job)
+        if job is not QUEUED:
+            self.runner.start(job)
         self.changed.emit()
         return True
+
+    def start_next(self) -> None:
+        """Start the next waiting download, if it may start now."""
+        self._run(self.manager.next_job(*self._callbacks()))
 
     def _callbacks(self):
         return self.runner.progress.emit, self.runner.status.emit
@@ -46,8 +52,6 @@ class DownloadsController(QObject):
     # ----- actions -----
 
     def add(self, session, folder, name, mode, max_quality, overwrite) -> bool:
-        if not self.manager.can_add:
-            return False
         self.message.emit("")
         return self._run(self.manager.add(
             session, folder, name, mode, max_quality, overwrite,
@@ -74,6 +78,15 @@ class DownloadsController(QObject):
         self.manager.pause(record_id)
         self.changed.emit()
 
+    def pause_queue(self) -> None:
+        self.manager.pause_queue()
+        self.changed.emit()
+
+    def resume_queue(self) -> None:
+        self.manager.resume_queue()
+        self.start_next()
+        self.changed.emit()
+
     def cancel(self, record_id: int) -> None:
         self._report(self.manager.cancel(record_id))
         self.changed.emit()
@@ -86,11 +99,12 @@ class DownloadsController(QObject):
     # ----- from the background thread and the timer -----
 
     def tick(self) -> None:
-        if self.manager.retry_id is None:
-            return
-        job = self.manager.tick(*self._callbacks())
+        manager = self.manager
+        job = manager.tick(*self._callbacks()) if manager.retry_id is not None else None
         if not self._run(job):
-            self.changed.emit()
+            self.start_next()
+            if manager.retry_id is not None or manager.queue:
+                self.changed.emit()  # countdowns and the waiting gap
 
     @Slot(object)
     def _on_progress(self, progress) -> None:
@@ -105,9 +119,14 @@ class DownloadsController(QObject):
     @Slot(object)
     def _on_finished(self, outcome) -> None:
         self._report(self.manager.finish(outcome))
+        self.start_next()
         self.changed.emit()
 
     def _report(self, finished) -> None:
+        if finished is not None and finished.renamed:
+            self.message.emit(self.tr(
+                "A file with that name appeared, so the download was renamed "
+                "“{}”.").format(finished.record.request.name))
         if finished is not None and finished.cleanup_failed:
             self.message.emit(self.tr(
                 "Cancelled, but some partial files couldn't be deleted. See the "

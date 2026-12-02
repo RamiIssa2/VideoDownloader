@@ -171,3 +171,40 @@ def test_finished_partial_stream_is_not_an_existing_file(tools, tmp_path):
              "FINALPATH|C:/x/a.mp4"]
     result, *_ = run(tools, tmp_path, (0, lines))
     assert not result.already_existed
+
+
+def test_a_guessed_total_does_not_flicker():
+    from app.core.combine import ProgressCombiner
+    from app.core.models import Progress
+    combiner = ProgressCombiner([])
+    totals = []
+    for done, guess in [(1, 1000), (2, 1060), (3, 960), (4, 1040), (5, 990)]:
+        shown = combiner.combine(Progress(
+            downloaded_bytes=done, total_bytes=guess, speed=1.0,
+            eta_seconds=None, total_is_estimate=True))
+        totals.append(shown.total_bytes)
+    assert totals == [1000] * 5
+    big = combiner.combine(Progress(
+        downloaded_bytes=2, total_bytes=2000, speed=1.0,
+        eta_seconds=None, total_is_estimate=True))
+    assert big.total_bytes == 2000  # a clearly different guess is accepted
+
+
+def test_the_size_from_the_details_is_kept_while_downloading():
+    from app.core.combine import ProgressCombiner
+    from app.core.models import Progress
+    combiner = ProgressCombiner([("v", 1000)])
+    shown = []
+    for done, guess in [(1, 400), (2, 2500), (3, 800), (4, None)]:
+        shown.append(combiner.combine(Progress(
+            downloaded_bytes=done, total_bytes=guess, speed=1.0,
+            eta_seconds=None, total_is_estimate=True, part_id="v")).total_bytes)
+    assert shown == [1000] * 4
+    over = combiner.combine(Progress(
+        downloaded_bytes=1200, total_bytes=900, speed=1.0, eta_seconds=None,
+        total_is_estimate=True, part_id="v"))
+    assert over.total_bytes == 1200  # never below what is downloaded
+    exact = ProgressCombiner([("v", 1000)]).combine(Progress(
+        downloaded_bytes=5, total_bytes=1500, speed=1.0, eta_seconds=None,
+        total_is_estimate=False, part_id="v"))
+    assert exact.total_bytes == 1500  # an exact size from yt-dlp wins

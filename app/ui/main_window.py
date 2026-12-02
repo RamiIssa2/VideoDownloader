@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.manager import DownloadManager
+from app.core.table_view import Action
 from app.engine.ytdlp import YtDlpEngine
 from app.infra.settings import Settings
 from app.ui.download_area import DownloadArea
@@ -55,6 +56,8 @@ class MainWindow(QMainWindow):
         self.downloads.new_requested.connect(self.show_new_download)
         self.new_download.back_requested.connect(self.show_downloads)
         self.new_download.download_requested.connect(self._start)
+        for page in self.new_download.pages.values():
+            page.name_in_list = self.controller.manager.name_taken
 
         self._add_page(self.tr("Downloads"), self.section, self._top,
                        self.show_downloads)
@@ -75,19 +78,38 @@ class MainWindow(QMainWindow):
         self.downloads.check_files()
 
     def show_new_download(self) -> None:
-        if not self.controller.manager.can_add:
-            return
         self.new_download.open()
         self.section.setCurrentWidget(self.new_download)
 
     def _start(self, page, start) -> None:
-        if self.controller.add(
-                start.session, start.folder, start.name, start.mode,
-                start.max_quality, start.overwrite):
-            page.accepted()
-            self.show_downloads()
-        else:
-            page.rejected()
+        """Settle duplicates and name clashes first; only then join the queue."""
+        manager = self.controller.manager
+        existing = manager.find_duplicate(
+            start.session.link, start.mode, start.max_quality, start.folder)
+        if existing is not None:
+            self._duplicate(page, existing, start)
+            return
+        if start.name and manager.name_taken(start.folder, start.name):
+            page.name_taken(manager.free_name(start.folder, start.name))
+            return
+        self.controller.add(
+            start.session, start.folder, start.name, start.mode,
+            start.max_quality, start.overwrite)
+        page.accepted()
+        self.show_downloads()
+
+    def _duplicate(self, page, existing, start) -> None:
+        self.show_downloads()  # the popup belongs to the list
+        choice = self.downloads.ask_duplicate(existing, start.session.connection)
+        if choice is None:  # Close: back to the new download, as it was
+            self.show_new_download()
+            return
+        page.accepted()  # the new one isn't added; start the page afresh
+        self.downloads.select_record(existing.id)
+        if choice == "resume":
+            self.controller.resume(existing.id)
+        elif choice == "error":
+            self.downloads.perform(existing.id, Action.RETRY)
 
     def _add_page(self, title: str, page: QWidget, area: QVBoxLayout,
                   on_click=None) -> None:

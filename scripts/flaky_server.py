@@ -5,9 +5,13 @@ folder contains 429, 502, 503 or 504, every request gets that error instead.
 Delete the file to serve normally again.
 
     python scripts/flaky_server.py <folder>
+
+Add --rate 200 to serve about 200 KB per second, so a download lasts long enough
+to pause, queue and cancel.
 """
 
 import argparse
+import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -33,20 +37,35 @@ class FlakyHandler(SimpleHTTPRequestHandler):
         return None
 
 
-def make_server(folder: Path, port: int) -> ThreadingHTTPServer:
+class SlowHandler(FlakyHandler):
+    rate = 0  # bytes per second; 0 means no limit
+
+    def copyfile(self, source, outputfile):
+        if not self.rate:
+            return super().copyfile(source, outputfile)
+        chunk = max(1, self.rate // 10)
+        while data := source.read(chunk):
+            outputfile.write(data)
+            time.sleep(0.1)
+
+
+def make_server(folder: Path, port: int, rate_kb: int = 0) -> ThreadingHTTPServer:
     # 127.0.0.1: other devices on the network can't reach it.
+    handler = type("Handler", (SlowHandler,), {"rate": rate_kb * 1024})
     return ThreadingHTTPServer(
-        ("127.0.0.1", port), partial(FlakyHandler, directory=str(folder)))
+        ("127.0.0.1", port), partial(handler, directory=str(folder)))
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Local test server")
     parser.add_argument("folder", type=Path)
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--rate", type=int, default=0, metavar="KB_PER_SECOND",
+                        help="slow every download to about this speed")
     args = parser.parse_args()
     if not args.folder.is_dir():
         parser.error(f"No such folder: {args.folder}")
-    with make_server(args.folder, args.port) as server:
+    with make_server(args.folder, args.port, args.rate) as server:
         print(f"Serving {args.folder} at http://127.0.0.1:{args.port}/")
         print(f"To fail, put one of {ERRORS} in {CONTROL_FILE}. Ctrl+C stops.")
         try:

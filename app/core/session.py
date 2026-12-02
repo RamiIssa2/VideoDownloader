@@ -160,6 +160,28 @@ class DownloadSession:
         info_json = self.info.raw_json if fresh else None
         return self._download_job(info_json, on_progress, on_status, fresh=True)
 
+    def begin_queue(
+        self,
+        folder: Path,
+        name: str | None,
+        overwrite: bool = False,
+        mode: DownloadMode = DownloadMode.VIDEO_AUDIO,
+        max_quality: int | None = None,
+    ) -> None:
+        """Keep this download for later: it is shown as paused until the queue
+        starts it. Requests nothing; when its turn comes, the details are read
+        again."""
+        self._require(State.READY)
+        url, connection = self._fetch_details
+        self.request = DownloadRequest(url, folder, name or None,
+                                       connection=connection,
+                                       extra_args=self._extra_args,
+                                       overwrite=overwrite, mode=mode,
+                                       max_quality=max_quality)
+        self.title = self.info.title
+        self.state = State.PAUSED
+        self._save()
+
     def begin_check(
         self,
         folder: Path,
@@ -180,6 +202,16 @@ class DownloadSession:
         stop = self._stop
         self.state = State.CHECKING
         return job
+
+    @property
+    def connection(self) -> ConnectionMode:
+        """The connection the details were read over."""
+        return self._fetch_details[1] if self._fetch_details else ConnectionMode.SYSTEM_PROXY
+
+    @property
+    def link(self) -> str:
+        """The link the details were read from."""
+        return self._fetch_details[0] if self._fetch_details else ""
 
     @property
     def source_id(self) -> str:
@@ -214,7 +246,11 @@ class DownloadSession:
         on_status: Callable[[str], None],
     ) -> Job:
         self._require(State.PAUSED)
-        return self._download_job(None, on_progress, on_status, resume=True)
+        # A download that never got as far as choosing streams (it waited in
+        # the queue) reads its details first, like a new one, so that its size
+        # and percentage are known from the start.
+        return self._download_job(None, on_progress, on_status, resume=True,
+                                  read_first=not self.request.streams)
 
     def begin_again(
         self,
@@ -225,20 +261,30 @@ class DownloadSession:
     ) -> Job | None:
         """Download the same request from the beginning. Returns None, changing
         nothing, if the old partial files can't be deleted."""
+        if not self.prepare_again(overwrite, name):
+            return None
+        return self._download_job(None, on_progress, on_status)
+
+    def prepare_again(self, overwrite: bool = False, name: str | None = None) -> bool:
+        """Delete the partial files and set up a fresh start, without starting.
+        The download then waits as paused. False, changing nothing, if the old
+        partial files can't be deleted."""
         if self.request is None:
             raise RuntimeError("There is no download to start again")
         self._require(State.IDLE, State.READY, State.PAUSED)
         if not self._engine.discard_partial(self.request):
-            return None
+            return False
         if name is not None:  # a new name never inherits "overwrite"
             self.request = replace(self.request, name=name, overwrite=False)
         self.request = replace(self.request, streams=(),
                                overwrite=overwrite or self.request.overwrite)
+        self.state = State.PAUSED
         self._save()
-        return self._download_job(None, on_progress, on_status)
+        return True
 
     def _download_job(
-        self, info_json, on_progress, on_status, resume=False, fresh=False
+        self, info_json, on_progress, on_status, resume=False, fresh=False,
+        read_first=False,
     ) -> Job:
         request = self.request
 
@@ -248,12 +294,21 @@ class DownloadSession:
             self.request = replace(self.request, streams=pins)
             self._save()
 
-        job = self._new_job(lambda: Outcome(
-            OutcomeKind.COMPLETED,
-            result=self._engine.download(
-                request, on_progress, on_status, stop=stop, info_json=info_json,
-                on_streams=remember, resume=resume, fresh=fresh,
-                quick_server_retry=self._quick_server_retry)))
+        def work() -> Outcome:
+            details = info_json
+            if read_first and details is None:
+                on_status("Reading details...")
+                details = self._engine.get_video_info(
+                    request.url, request.connection, stop,
+                    request.extra_args).raw_json
+            return Outcome(
+                OutcomeKind.COMPLETED,
+                result=self._engine.download(
+                    request, on_progress, on_status, stop=stop,
+                    info_json=details, on_streams=remember, resume=resume,
+                    fresh=fresh, quick_server_retry=self._quick_server_retry))
+
+        job = self._new_job(work)
         stop = self._stop
         self.state = State.DOWNLOADING
         return job

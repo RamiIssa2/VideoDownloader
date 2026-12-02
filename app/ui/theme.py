@@ -23,6 +23,10 @@ QLabel#pageTitle {{ font-size: 18pt; font-weight: 600; }}
 QLabel#videoTitle {{ font-weight: 600; }}
 QLabel#muted {{ color: {muted}; }}
 QLabel#warning {{ color: {warning}; }}
+QWidget#floating {{ background: transparent; }}
+QWidget#card, QLabel#toast {{ background: {field}; border: 1px solid {border};
+    border-radius: 8px; }}
+QLabel#toast {{ padding: 10px 14px; color: {warning}; }}
 QFrame#sidebar {{ background: {sidebar}; }}
 QFrame#sidebar QPushButton {{ background: transparent; border: none;
     text-align: left; padding: 10px 14px; border-radius: 6px; }}

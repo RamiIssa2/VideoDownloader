@@ -2,20 +2,26 @@
 
 As with DownloadSession: methods that start work return a job to run in a
 background thread. Pass its progress and messages to on_progress/on_status, and
-its Outcome to finish(), all on the main thread. One download runs at a time.
+its Outcome to finish(), all on the main thread. One download runs at a time; the
+others wait in the queue. Methods that may only queue the download return QUEUED
+instead of a job. Call next_job() now and then (the UI does it every second):
+it returns the job of the next waiting download when it may start.
 """
 
 import logging
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
+from app.core.naming import name_in_use, numbered_name, without_number
 from app.core.models import (
     ConnectionMode,
     DownloadMode,
     DownloadRecord,
+    DownloadRequest,
     PendingDownload,
     Progress,
     RecordState,
@@ -24,6 +30,7 @@ from app.core.retry import AutoRetry
 from app.core.session import DownloadSession, Job, Outcome, OutcomeKind, State
 from app.engine.errors import ErrorKind
 from app.engine.ytdlp import RETRYABLE, YtDlpEngine
+from app.sites.info import site_key, website
 from app.sites.registry import get_source
 
 log = logging.getLogger(__name__)
@@ -31,6 +38,17 @@ log = logging.getLogger(__name__)
 SAVE_PROGRESS_SECONDS = 5  # so progress survives a crash, without constant writes
 # These aren't fixed by trying the same download again.
 NOT_RESUMABLE = (ErrorKind.FILE_EXISTS.name, ErrorKind.PLAYLIST.name)
+
+QUEUED = object()   # returned when a download was put in the queue, not started
+GAP_SECONDS = 30    # between downloads from the same website
+CAUTIOUS_WAIT_SECONDS = 3600
+# Errors that hold the whole queue, and errors that hold one website's items.
+_QUEUE_ERRORS = frozenset(kind.name for kind in (
+    ErrorKind.NETWORK, ErrorKind.TIMEOUT, ErrorKind.SERVER_UNAVAILABLE,
+    ErrorKind.TOOL_MISSING, ErrorKind.TOOL_PROBLEM, ErrorKind.FILE_PROBLEM))
+_SITE_ERRORS = frozenset(kind.name for kind in (
+    ErrorKind.RATE_LIMITED, ErrorKind.SIGN_IN_REQUIRED))
+WHOLE_QUEUE = "*"
 
 
 class Activity(Enum):
@@ -44,11 +62,28 @@ class Activity(Enum):
 
 
 @dataclass(frozen=True)
+class Hold:
+    """Waiting downloads that can't start until something is sorted out."""
+
+    scope: str                 # WHOLE_QUEUE, or a website key
+    site: str                  # website name, for messages
+    kind: ErrorKind
+    record_id: int             # the download to retry
+    since: float | None        # when it failed; None: in an earlier session
+
+    def needs_confirmation(self, now: float) -> bool:
+        """Retrying too soon after "too many requests" is asked about first."""
+        return (self.kind is ErrorKind.RATE_LIMITED
+                and (self.since is None or now - self.since < CAUTIOUS_WAIT_SECONDS))
+
+
+@dataclass(frozen=True)
 class Finished:
     """What happened when a job ended."""
 
     record: DownloadRecord
     removed: bool = False          # cancelled: it left the list
+    renamed: bool = False          # a file with its name appeared: "name (1)"
     cleanup_failed: bool = False
 
 
@@ -90,7 +125,15 @@ class DownloadManager:
         self.eta: int | None = None
         self.retry = AutoRetry()
         self.retry_id: int | None = None
-        self.holds = 0  # open questions: no automatic retry starts behind them
+        self.holds = 0  # open questions: nothing starts behind them
+        self.queue: list[int] = []        # waiting downloads, next first
+        self.queue_paused = False
+        self._priority: set[int] = set()  # resumed by the user while busy
+        self._no_gap: set[int] = set()    # renamed: no need to wait
+        self._pausing_for_queue: int | None = None
+        self._last_end: dict[str, float] = {}
+        self._failed_at: dict[int, float] = {}
+        self._unknown_failures: dict[str, list[int]] = {}
 
     # ----- the list -----
 
@@ -105,6 +148,12 @@ class DownloadManager:
                 session.restore(PendingDownload(
                     record.source_id, record.title, record.request))
                 record.request = session.request  # with the source's options
+        waiting = sorted((r for r in self.records
+                          if r.is_unfinished and r.queue_pos > 0),
+                         key=lambda r: r.queue_pos)
+        self.queue = [r.id for r in waiting]
+        # After reopening, nothing starts until the user says so.
+        self.queue_paused = bool(self.queue)
 
     def _import_pending(self, pending_store) -> None:
         """Carry over the unfinished download saved by the previous version."""
@@ -132,10 +181,173 @@ class DownloadManager:
     def get(self, record_id: int) -> DownloadRecord | None:
         return next((r for r in self.records if r.id == record_id), None)
 
+    # ----- the queue -----
+
+    def _site(self, record: DownloadRecord) -> str:
+        return site_key(record.request.url)
+
+    def _sync_queue(self) -> None:
+        """Save the queue order in the records."""
+        for index, record_id in enumerate(self.queue):
+            record = self.get(record_id)
+            if record is not None and record.queue_pos != index + 1:
+                record.queue_pos = index + 1
+                self._save(record)
+        for record in self.records:
+            if record.queue_pos and record.id not in self.queue:
+                record.queue_pos = 0
+                if record.is_unfinished:
+                    self._save(record)
+
+    def _enqueue(self, record: DownloadRecord, priority: bool = False,
+                 front: bool = False) -> None:
+        """Back of the queue; priority goes after earlier priority items but
+        before the rest; front goes first of all."""
+        if record.id in self.queue:
+            return
+        if front:
+            index = 0
+        elif priority:
+            index = sum(1 for i in self.queue if i in self._priority)
+        else:
+            index = len(self.queue)
+        if priority or front:
+            self._priority.add(record.id)
+        self.queue.insert(index, record.id)
+        self._sync_queue()
+
+    def _unqueue(self, record_id: int) -> None:
+        if record_id in self.queue:
+            self.queue.remove(record_id)
+        self._priority.discard(record_id)
+        self._no_gap.discard(record_id)
+        self._sync_queue()
+
+    def is_waiting(self, record_id: int) -> bool:
+        return record_id in self.queue
+
+    def gap_left(self, record: DownloadRecord) -> int:
+        """Seconds before this download's website may be asked again."""
+        if record.id in self._no_gap:
+            return 0
+        last = self._last_end.get(self._site(record))
+        if last is None:
+            return 0
+        return max(0, math.ceil(GAP_SECONDS - (self._clock() - last)))
+
+    def active_holds(self) -> list[Hold]:
+        """Why waiting downloads can't start. Worked out from the error rows, so
+        it is the same after reopening."""
+        found: dict[str, Hold] = {}
+        for record in reversed(self.records):  # oldest first
+            if (not record.is_unfinished or record.state is not RecordState.ERROR
+                    or record.id == self.active_id
+                    or record.error_kind is None):
+                continue
+            kind = ErrorKind[record.error_kind]
+            if record.error_kind in _QUEUE_ERRORS:
+                scope = WHOLE_QUEUE
+            elif record.error_kind in _SITE_ERRORS:
+                scope = self._site(record)
+            else:
+                continue
+            found.setdefault(scope, Hold(
+                scope, website(record.request.url)[1], kind, record.id,
+                self._failed_at.get(record.id)))
+        for scope, ids in self._unknown_failures.items():
+            failed = [self.get(i) for i in ids]
+            failed = [r for r in failed if r is not None
+                      and r.state is RecordState.ERROR and r.id != self.active_id]
+            if len(failed) >= 2 and scope not in found:
+                last = failed[-1]
+                found[scope] = Hold(scope, website(last.request.url)[1],
+                                    ErrorKind.UNKNOWN, last.id,
+                                    self._failed_at.get(last.id))
+        return list(found.values())
+
+    def hold_for(self, record: DownloadRecord) -> Hold | None:
+        holds = {h.scope: h for h in self.active_holds()}
+        return holds.get(WHOLE_QUEUE) or holds.get(self._site(record))
+
+    def waiting_on(self, hold: Hold) -> int:
+        """How many waiting downloads this hold keeps from starting."""
+        return sum(1 for i in self.queue
+                   if (r := self.get(i)) is not None
+                   and (hold.scope == WHOLE_QUEUE or self._site(r) == hold.scope))
+
+    def next_job(self, on_progress, on_status) -> Job | None:
+        """The next waiting download, if it may start now."""
+        if self.holds or self.active_id is not None or self.queue_paused:
+            return None
+        holds = {h.scope: h for h in self.active_holds()}
+        if WHOLE_QUEUE in holds:
+            return None
+        for record_id in self.queue:
+            record = self.get(record_id)
+            if (record is None or self._site(record) in holds
+                    or self.gap_left(record) > 0):
+                continue
+            self._unqueue(record_id)
+            self.stop_retry()
+            return self._resume(record_id, on_progress, on_status)
+        return None
+
+    def pause_queue(self) -> None:
+        """Pause the running download and start nothing else. The paused
+        download goes back to the front of the queue."""
+        self.queue_paused = True
+        if self.active_id is not None and self.activity is not Activity.CANCELLING:
+            self._pausing_for_queue = self.active_id
+            self.pause(self.active_id)
+
+    def resume_queue(self) -> None:
+        self.queue_paused = False
+
+    @property
+    def queue_active(self) -> bool:
+        """Is there anything for the Pause queue / Resume queue button to do?"""
+        return bool(self.queue) or self.active_id is not None
+
+    # ----- before adding -----
+
+    @staticmethod
+    def _same_folder(a: Path, b: Path) -> bool:
+        return str(a.expanduser().resolve()).casefold() == str(
+            b.expanduser().resolve()).casefold()
+
+    def find_duplicate(self, url: str, mode: DownloadMode,
+                       max_quality: int | None, folder: Path) -> DownloadRecord | None:
+        """An unfinished download of the same link, type and quality in this
+        folder. (Two of them would share partial files.)"""
+        if mode is DownloadMode.AUDIO_ONLY:
+            max_quality = None
+        for record in self.records:
+            request = record.request
+            quality = (None if request.mode is DownloadMode.AUDIO_ONLY
+                       else request.max_quality)
+            if (record.is_unfinished and request.url.strip() == url.strip()
+                    and request.mode is mode and quality == max_quality
+                    and self._same_folder(request.folder, folder)):
+                return record
+        return None
+
+    def name_taken(self, folder: Path, name: str, exclude_id: int | None = None) -> bool:
+        """Does another unfinished download in this folder use this file name?"""
+        wanted = name.casefold()
+        return any(
+            r.is_unfinished and r.id != exclude_id and r.request.name
+            and r.request.name.casefold() == wanted
+            and self._same_folder(r.request.folder, folder)
+            for r in self.records)
+
+    def free_name(self, folder: Path, base: str, exclude_id: int | None = None) -> str:
+        """"base (1)", or the first number that no file or waiting download uses."""
+        return numbered_name(base, lambda name: name_in_use(folder, name)
+                             or self.name_taken(folder, name, exclude_id))
+
     @property
     def can_add(self) -> bool:
-        """For now, one unfinished download at a time. The queue comes later."""
-        return not any(r.is_unfinished for r in self.records)
+        return True
 
     @property
     def has_finished(self) -> bool:
@@ -169,14 +381,26 @@ class DownloadManager:
         overwrite: bool,
         on_progress: Callable[[Progress], None],
         on_status: Callable[[str], None],
-    ) -> Job:
-        """Take over a session whose details are read, and start downloading."""
-        if not self.can_add:
-            raise RuntimeError("Another download is unfinished")
+    ) -> "Job | object":
+        """Take over a session whose details are read. It starts now if nothing
+        else is running or waiting and its website is free; otherwise it waits
+        in the queue (QUEUED)."""
         record = DownloadRecord(session.source_id, session.info.title, None,
                                 created=self._clock())
         session.attach_store(_SessionStore(self, record))
-        # This sets record.request and saves the record, which gives it an id.
+        free = (self.active_id is None and not self.queue
+                and not self.queue_paused and not self.holds)
+        if free:
+            probe = DownloadRecord(record.source_id, record.title,
+                                   DownloadRequest(session.link, folder))
+            free = (self.hold_for(probe) is None and self.gap_left(probe) == 0)
+        if not free:
+            # This sets record.request and saves the record, which gives it an id.
+            session.begin_queue(folder, name, overwrite, mode, max_quality)
+            self.records.insert(0, record)
+            self._sessions[record.id] = session
+            self._enqueue(record)
+            return QUEUED
         job = session.begin_download(folder, name, on_progress, on_status,
                                      overwrite=overwrite, mode=mode,
                                      max_quality=max_quality)
@@ -188,6 +412,7 @@ class DownloadManager:
         return job
 
     def _started(self, record: DownloadRecord) -> None:
+        self._unqueue(record.id)
         self.active_id = record.id
         self.activity = Activity.STARTING
         self.speed = self.eta = None
@@ -198,16 +423,27 @@ class DownloadManager:
     def can_resume(self, record_id: int) -> bool:
         record = self.get(record_id)
         session = self._sessions.get(record_id)
-        return (self.active_id is None and record is not None
+        return (record_id != self.active_id and record is not None
                 and session is not None and session.state is State.PAUSED
                 and record.error_kind not in NOT_RESUMABLE)
 
-    def resume(self, record_id: int, on_progress, on_status) -> Job | None:
-        """The user asked to continue (also "Retry" after an error)."""
-        if not self.can_resume(record_id):
+    def resume(self, record_id: int, on_progress, on_status) -> "Job | object | None":
+        """The user asked to continue (also "Retry" after an error). If another
+        download is running, this one is next in line (QUEUED). With the queue
+        paused, only this one runs."""
+        if not self.can_resume(record_id) or record_id in self.queue:
             return None
         self.stop_retry()
+        if self.active_id is not None:
+            self._enqueue(self.get(record_id), priority=True)
+            self._mark_waiting(self.get(record_id))
+            return QUEUED
         return self._resume(record_id, on_progress, on_status)
+
+    def _mark_waiting(self, record: DownloadRecord) -> None:
+        record.state = RecordState.UNFINISHED
+        record.error_kind, record.error_detail = None, ""
+        self._save(record)
 
     def _resume(self, record_id: int, on_progress, on_status) -> Job:
         job = self._sessions[record_id].begin_resume(on_progress, on_status)
@@ -215,6 +451,9 @@ class DownloadManager:
         return job
 
     def pause(self, record_id: int) -> None:
+        if record_id in self.queue:  # takes it out of the queue: Paused
+            self._unqueue(record_id)
+            return
         if record_id == self.active_id and self.activity is not Activity.CANCELLING:
             self.activity = Activity.PAUSING
             self._sessions[record_id].request_stop()
@@ -234,6 +473,7 @@ class DownloadManager:
             return None
         if record_id == self.retry_id:
             self.stop_retry()
+        self._unqueue(record_id)
         if session.state is State.PAUSED:
             cleaned = session.cancel()
         else:
@@ -244,13 +484,25 @@ class DownloadManager:
     def start_again(
         self, record_id: int, on_progress, on_status,
         overwrite: bool = False, name: str | None = None,
-    ) -> Job | None:
-        """Download from the beginning. None if it can't (see the log)."""
+    ) -> "Job | object | None":
+        """Download from the beginning. None if it can't (see the log). If
+        another download is running, this one is next in line (QUEUED)."""
         record = self.get(record_id)
-        if self.active_id is not None or record is None or not record.is_unfinished:
+        if (record is None or not record.is_unfinished
+                or record_id == self.active_id):
             return None
         self.stop_retry()
-        job = self._sessions[record_id].begin_again(
+        session = self._sessions[record_id]
+        if self.active_id is not None:
+            if not session.prepare_again(overwrite, name):
+                return None
+            record.downloaded = record.total = None
+            record.total_is_estimate = False
+            self._mark_waiting(record)
+            self._unqueue(record_id)
+            self._enqueue(record, priority=True)
+            return QUEUED
+        job = session.begin_again(
             on_progress, on_status, overwrite=overwrite, name=name)
         if job is None:
             return None
@@ -309,14 +561,21 @@ class DownloadManager:
         report = session.finish(outcome)
         self.active_id = self.activity = None
         self.speed = self.eta = None
+        site = self._site(record)
+        self._last_end[site] = self._clock()
+        pausing_for_queue = self._pausing_for_queue == record.id
+        self._pausing_for_queue = None
 
         if outcome.kind is OutcomeKind.COMPLETED:
+            self.stop_retry()
             if outcome.result.already_existed:
+                if self._renumber(record, outcome.result.path):
+                    return Finished(record, renamed=True)
                 self._fail(record, ErrorKind.FILE_EXISTS,
                            str(outcome.result.path or ""))
             else:
+                self._unknown_failures.pop(site, None)
                 self._complete(record, outcome.result.path)
-            self.stop_retry()
         elif report.cancelled:
             self.stop_retry()
             self._remove(record)
@@ -325,12 +584,36 @@ class DownloadManager:
         elif outcome.kind is OutcomeKind.STOPPED:
             self.stop_retry()
             self._save(record)
+            if pausing_for_queue:  # "Pause queue": first in line afterwards
+                self._enqueue(record, front=True)
         else:
             self._fail(record, outcome.error.kind, outcome.error.detail)
+            self._failed_at[record.id] = self._clock()
+            if outcome.error.kind is ErrorKind.UNKNOWN:
+                self._unknown_failures.setdefault(site, []).append(record.id)
             if not (allow_retry and self._schedule_retry(record, outcome.error.kind)):
                 self.retry.stop()
                 self.retry_id = None
         return Finished(record)
+
+    def _renumber(self, record: DownloadRecord, existing: Path | None) -> bool:
+        """A file with this name appeared. Keep it, and download again under
+        "name (1)", or the next free number. False if that can't be done."""
+        base = record.request.name or (existing.stem if existing else "")
+        if not base:
+            return False
+        new = self.free_name(record.request.folder, base, record.id)
+        if not self._sessions[record.id].prepare_again(name=new):
+            return False
+        log.info("A file with that name exists; downloading as a numbered name")
+        record.renamed_from = base
+        record.request = self._sessions[record.id].request
+        record.downloaded = record.total = None
+        record.total_is_estimate = False
+        self._mark_waiting(record)
+        self._no_gap.add(record.id)
+        self._enqueue(record, front=True)
+        return True
 
     def _fail(self, record: DownloadRecord, kind: ErrorKind, detail: str) -> None:
         record.state = RecordState.ERROR
@@ -346,6 +629,7 @@ class DownloadManager:
         except OSError:
             record.size = record.total
         self._sessions.pop(record.id, None)
+        record.queue_pos = 0
         if self._settings.keep_history:
             self._save(record)
         else:
@@ -369,7 +653,8 @@ class DownloadManager:
 
     def tick(self, on_progress, on_status) -> Job | None:
         """Call once a second. Returns a job when it's time to retry."""
-        if self.holds or self.retry_id is None or not self.retry.waiting:
+        if (self.holds or self.retry_id is None or not self.retry.waiting
+                or self.active_id is not None):
             return None
         if not self._settings.auto_retry:  # turned off during the countdown
             self.stop_retry()
@@ -379,7 +664,8 @@ class DownloadManager:
         return self._resume(self.retry_id, on_progress, on_status)
 
     def retry_now(self, record_id: int, on_progress, on_status) -> Job | None:
-        if not self.retry_waiting(record_id) or not self.can_resume(record_id):
+        if (not self.retry_waiting(record_id) or not self.can_resume(record_id)
+                or self.active_id is not None):
             return None
         self.retry.stop()  # this retry still counts
         return self._resume(record_id, on_progress, on_status)
@@ -392,6 +678,7 @@ class DownloadManager:
     # ----- finished downloads -----
 
     def _remove(self, record: DownloadRecord) -> None:
+        self._unqueue(record.id)
         self._sessions.pop(record.id, None)
         if record in self.records:
             self.records.remove(record)

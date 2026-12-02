@@ -79,6 +79,14 @@ def _open(p) -> None:
     p.drawPolyline(_points((23, 8), (32, 8), (32, 17)))
 
 
+def _info(p) -> None:
+    """A circle with an "i"."""
+    p.drawEllipse(QRectF(7, 7, 26, 26))
+    p.drawLine(QPointF(20, 18), QPointF(20, 28))
+    _fill(p)
+    p.drawEllipse(QRectF(18.2, 11.2, 3.6, 3.6))
+
+
 def _youtube(p) -> None:
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(DARK["border"]))
@@ -101,7 +109,7 @@ def _web(p) -> None:
 
 _ICONS = {
     "cancel": _cancel, "pause": _pause, "resume": _resume, "retry": _retry,
-    "folder": _folder, "delete": _delete, "open": _open,
+    "folder": _folder, "delete": _delete, "open": _open, "info": _info,
     "youtube": _youtube, "web": _web,
 }
 

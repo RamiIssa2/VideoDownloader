@@ -121,6 +121,8 @@ class DownloadRecord:
     size: int | None = None          # of the finished file
     created: float = 0.0
     finished: float | None = None
+    queue_pos: int = 0               # above 0: waiting in the queue, in this order
+    renamed_from: str | None = None  # the name before "(1)" was added
 
     @property
     def is_unfinished(self) -> bool:

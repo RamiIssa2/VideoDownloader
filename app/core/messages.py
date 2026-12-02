@@ -36,3 +36,58 @@ def error_text(
     if kind is not ErrorKind.FILE_EXISTS:
         more.append(f"Details are in the log file. Error type: {kind.name}.")
     return short, "\n\n".join(more)
+
+
+def ago_text(seconds: float | None) -> str:
+    """How long ago an error happened (None: in an earlier session)."""
+    if seconds is None:
+        return "Error from an earlier session"
+    minutes = int(seconds // 60)
+    if minutes < 1:
+        return "Error less than a minute ago"
+    if minutes < 120:
+        return f"Error {minutes} min ago"
+    return f"Error {minutes // 60} h ago"
+
+
+def hold_text(kind: ErrorKind, site: str) -> tuple[str, str]:
+    """The warning bar for downloads that are on hold: (short, details)."""
+    retry = ("\n\nRetry now tries one download. If it works, the queue "
+             "continues. Nothing else changes your connection or contacts the "
+             "website.")
+    if kind is ErrorKind.RATE_LIMITED:
+        return (
+            f"{site} is limiting requests. Its waiting downloads are on hold."
+           ,
+            "The app doesn't retry by itself. Waiting at least an hour before "
+            "trying again is a cautious choice; it doesn't guarantee that the "
+            "website will accept requests then. Retry now asks you to confirm "
+            "if it hasn't been an hour." + retry)
+    if kind is ErrorKind.SIGN_IN_REQUIRED:
+        return (
+            f"{site} asks for signing in or a verification check. Its waiting "
+            "downloads are on hold.",
+            "Retrying again and again is unlikely to help. You can wait, or "
+            "try another connection in the download's Details. Direct may "
+            "expose your own IP address, so use it only if that is safe for "
+            "you." + retry)
+    if kind is ErrorKind.UNKNOWN:
+        return (
+            f"Two downloads from {site} in a row failed with errors the app "
+            "doesn't recognise. Its waiting downloads are on hold.",
+            "Something may be wrong with this website or the app. Details are "
+            "in the log file." + retry)
+    if kind in (ErrorKind.TOOL_MISSING, ErrorKind.TOOL_PROBLEM,
+                ErrorKind.FILE_PROBLEM):
+        return (
+            "A tool or the download folder has a problem. Waiting downloads "
+            "are on hold.",
+            "Fix the problem first (a missing tool, disk space, or folder "
+            "permissions), then use Retry now. Details are in the log file."
+            + retry)
+    return (
+        "A network or server problem is holding the queue. Waiting downloads "
+        "are on hold.",
+        "Waiting a few minutes before trying again is usually best. Before "
+        "you retry, check that your VPN or proxy is as you expect: if it "
+        "dropped, a retry may show your own IP address." + retry)

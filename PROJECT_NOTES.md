@@ -113,7 +113,7 @@ Rules:
 | 5B | Queue and queue warnings | Several downloads run one after another, safely |
 | 5C | Search and filters | The list can be searched and filtered |
 | 6 | Playlists | Item selection works and failures are isolated |
-| 7 | Log viewer, settings, yt-dlp updates, UI polish | Everything is usable from the app |
+| 7 | Log viewer, settings, yt-dlp updates, UI polish, first-run guide and Help tab | Everything is usable from the app |
 | 8 | Packaging | Runs on a Windows PC without Python installed |
 | 9 | Future features | Site icons, format choice, more websites |
 
@@ -162,7 +162,9 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - [x] Milestone 5A complete (tested 2026-12-01): 222 tests and tests 0-9 pass on my PC; committed and pushed. I like the table look
   - [ ] Combined progress for separate video and audio not yet watched on a slow connection
 - [x] 5A fixes A-C pass on my PC; committed and pushed
-- [ ] Details window warning: cause found, fix built, not yet tested on my PC
+- [x] Details window warning fixed: 231 tests, the script and check D pass on my PC; other pages look right; committed and pushed
+- [x] Milestone 5B: tests 1-11 and 258 tests pass on my PC (2026-12-02)
+- [ ] 5B fixes after testing (see "5B fixes"): fixes5b tested on my PC (259 pass; checks 2-5 pass; size jump remained); fixes5c tested on my PC (260 pass; numbering and Wikimedia pass; local size still jumped); fixes5d built (261 tests in Claude's environment), not yet tested on my PC
 
 Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
@@ -177,25 +179,55 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Apply `warningfix.zip`, run the tests (expect 231), run `scripts\dialog_probe.py` again (first section) and check D by hand.
-2. If it passes: delete the script, commit and push. Then confirm the 5B details and build it.
+1. Apply `fixes5d.zip`, run the tests (expect 261) and the checks given in the chat.
+2. If they pass: commit and push. Then 5C (search and filters).
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
 
-## 5A fixes (2026-12-01; items 1-3 and 5 verified and pushed)
+## 5B fixes (2026-12-02; not yet tested on my PC)
+Found in 5B testing:
+1. A download that started after waiting showed no percentage (looping bar), and its total size rose with the downloaded size, then fell. Cause: a waiting download started without reading its details first, so no sizes were known (yt-dlp's own estimate was used). Now it reads its details first, like a new download (no extra request: yt-dlp no longer reads them again). `app/core/session.py`. Covered by a test that fails without the fix.
+2. The rename message and the hold warnings no longer push the table down. They float over the top right of the Downloads page (`app/ui/widgets/floating.py`): messages fade after about 7 s (2 s fade); hold cards stay until solved, with Retry now and See more. All page messages (not only the rename one) now work this way.
+3. Long names are cut with "..." only; a final "(1)" is no longer kept visible. (Numbering for clashing names stays.)
+4. (fixes5c) Total size going up and down on the local test server: that server gives a fragmented (DASH) stream, and yt-dlp only guesses its size from the fragments seen so far, so the guess moves. Wikimedia (one plain file, exact size) never showed it. fixes5c kept a guess steady unless it differed by more than 15%, but a small local file still jumped. fixes5d (my suggestion, approved in spirit): while downloading, the total of each stream is the size from the video's details (never changed, only raised if the download passes it); an exact size from yt-dlp still wins; the 15% hold remains only for streams with no size in the details. YouTube downloads never jumped (details give a near-exact size); Wikimedia has an exact size and no "~" (expected). `app/core/combine.py`. Not a 5B regression (the same code ran in 5A; the local server used to finish instantly).
+5. (fixes5c) The "(1)" suggested after "File already exists" now also avoids names used by queued/running downloads (it looked only at files on disk).
+Not checked in Claude's environment (no real Qt): the floating position and size, the fade, the card's look.
+
+## Milestone 5B (built 2026-12-02; tested 2026-12-02)
+Checked in Claude's environment: 258 tests, and the window logic against a Qt stand-in. Not checked: how the real window looks (queue button, warning bars, the (i) button, underline on hover), timing with real downloads, and an existing `downloads.db` being upgraded.
+What it does (all as approved):
+- Several downloads can be added at any time. One runs; the rest show Waiting. Order: as added; Resume, Retry or Start again while another runs go next in line, in the order pressed. The table stays newest first.
+- Gap: 30 s after a download from a website ends (finished, failed, paused or cancelled) before the next one from the same website starts automatically ("Waiting 24 s"). Another website starts at once. Resume with nothing running starts at once, and so does a download added when nothing waits.
+- A waiting item reads its details again when its turn comes; one that starts at once reuses them.
+- Pause on a waiting row takes it out of the queue (Paused); X cancels it. "Pause queue" / "Resume queue" button next to Clear history: pauses the running download, which goes back first in line. After reopening, waiting items stay waiting and the queue is paused.
+- Holds (warning bar with See more, Retry now, time since the error; shown only while waiting items are affected; derived from the error rows, so the same after reopening): network, server, timeout, missing tool, can't-save errors hold the whole queue; 429 and sign-in/bot check hold that website; two unrecognised errors in a row from one website hold it. Errors about one video hold nothing. Held items show "On hold". Retry now resumes that one download (asks first for 429 within an hour, or from an earlier session).
+- Duplicates (same link, type, quality, folder as an unfinished item): popup with Close and Resume existing / Show error / Show in list; it says if the connection differs and never applies the new choice. A new name used by another unfinished item in that folder: nothing added, a free "name (1)" filled in. Rename after an existing-file popup also offers a free "name (1)".
+- A file with that name appearing after the item was added (no Overwrite): the old file is kept and the item restarts as "name (1)" (next free number), at the front of the queue; Details and the row's hover text say it was renamed.
+- Name cell: badge, name, (i) Details button right after the name; long names cut with "..."; hover underlines the name with a hand cursor.
+- Saved list: new columns `queue_pos` and `renamed_from` are added to an existing `downloads.db` automatically.
+- Local test server: `--rate KB` slows downloads (`scripts/flaky_server.py`).
+Files: `app/core/manager.py` (queue, holds, duplicates, numbering), `naming.py`, `messages.py` (hold texts), `table_view.py`, `formatting.py` (cutting names), `app/sites/info.py` (website name and key), `app/ui/widgets/name_cell.py`, `downloads_page.py`, `downloads_controller.py`, `main_window.py`, `download_flow.py`, `app/infra/history.py`, tests in `tests/test_queue.py`.
+
+### 5B tests
+Server (stop the old one first): `.\.venv\Scripts\python.exe scripts\flaky_server.py "$env:TEMP\vdtest" --rate 300` (the 20 s test video then takes about 20 s). Use Video link, Direct. Different links to the same file: `http://127.0.0.1:8000/manifest.mpd?a=1`, `?b=2`, `?c=3`. A different website: `http://localhost:8000/manifest.mpd`.
+1. Queue: add "a", then "b" and "c" straight away. a runs; b and c say Waiting; New download stays enabled; Pause queue is visible.
+2. Gap: when a finishes, b waits about 30 s ("Waiting N s"), then runs; c waits about 30 s after b.
+3. Another website: add "a", "b", then "d" (localhost link). When a finishes, d starts at once; b follows after its gap.
+4. Pause queue while one runs: it pauses and shows Waiting; nothing starts; Resume queue continues it first.
+5. On a Waiting row: Pause makes it Paused; Resume while another runs makes it Waiting again; X removes it (after the popup).
+6. Close with items waiting, reopen: still Waiting, Resume queue shown, nothing starts until pressed.
+7. Duplicate: add the same link and options again while one is running/waiting (Show in list), paused (Resume existing), or failed (Show error). Switch the connection first to see the explanation.
+8. Name clash: a waiting item named "x"; add another link named "x": nothing is added; "x (1)" is filled in.
+9. File appears: with a running and "x" Waiting, copy any file named x.mp4 into the download folder. When x starts it becomes "x (1)", the message appears, your x.mp4 is untouched.
+10. 429: a running, b waiting. `Set-Content "$env:TEMP\vdtest\fail.txt" 429`. a fails; a bar appears; b says On hold; Retry now asks; remove `fail.txt`, Retry now; a finishes, hold bar disappears, b follows.
+11. Details: the (i) button is visible after each name and opens Details; hover underlines the name. A 100-letter name ending " (1)" is cut with "..." and keeps " (1)".
+
+## 5A fixes (2026-12-01; verified and pushed)
 1. All dropdowns: no visible box around the arrow. The style is global (`app/ui/theme.py`), so new dropdowns get it too. The arrow is now the app's own image in `app/ui/assets/` (4 PNG files, normal and disabled; fixed colors, so a light theme will need its own). Packaging (M8) must include this folder.
 2. Details: space between the link field and Copy link.
 3. Sizes and speeds use B, KiB, MiB or GiB as suitable.
-4. `QWindowsWindow::setGeometry` warning (fix awaiting test). The first fix (delaying the resize) didn't help. A temporary script run on my PC showed the hidden warning text reserving 16 px but needing 18 once shown, so the window's minimum height changed during the resize. Likely reason (inferred): it was measured before the theme font was applied. Fix: wrapped labels apply the theme before measuring (`app/ui/widgets/common.py`). If it fails, the fallback that gave no warning in the script is to keep space for the warning (leaves a small gap).
+4. `QWindowsWindow::setGeometry` warning (fixed and verified). The first fix (delaying the resize) didn't help. A temporary script run on my PC showed the hidden warning text reserving 16 px but needing 18 once shown, so the window's minimum height changed during the resize. Likely reason (inferred): it was measured before the theme font was applied. Fix: wrapped labels apply the theme before measuring (`app/ui/widgets/common.py`).
 5. Logs: `yt-dlp finished` may show a path in `.incomplete` (before the move); `Download finished, file is at` shows the final path. The earlier path saved in the list was already the final one (from the code).
-
-Not checked in Claude's environment (no real Qt): dropdown appearance, Details spacing, the warning.
-
-### Fix checks
-- A: every dropdown (source, download type, quality, advanced connection, Details connection): arrow visible and sharp, no box around it, clicking the arrow opens the list; a disabled one (Details of a finished download) has a dimmer arrow.
-- B: Details: gap between the link field and Copy link.
-- C: internet download of a permitted file: slow speeds show in KiB/s.
-- D: restart the app, open Details of a paused download, switch Direct and System proxy several times: the window fits its text, with no terminal warning.
 
 ## Milestone 5A (built and verified 2026-12-01)
 Checked in Claude's environment: 222 tests, and the window logic against a Qt stand-in. Not checked: the real window and icons, Windows (Recycle Bin, Explorer), and real yt-dlp (file-name check, per-stream progress, stop at 429).
@@ -291,7 +323,7 @@ Command for test 7 (in `$env:TEMP\vdtest`, with `$ffmpeg` set as in the merge te
 
     & $ffmpeg -y -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 20 -map 0:v -map 1:a -c:v libx264 -pix_fmt yuv420p -b:v 1500k -g 60 -c:a aac -b:a 128k -adaptation_sets "id=0,streams=v id=1,streams=a" -f dash manifest.mpd
 
-## Milestone 5: Downloads page and queue design (all points approved 2026-11-30; 5A built, 5B and 5C to do)
+## Milestone 5: Downloads page and queue design (all points approved 2026-11-30; 5A done, 5B built, 5C to do)
 Agreed as proposed: points 1-3, 6, 7 (two steps; navigation; list content except layout; saved data; existing-file check) and 8 ("New download" is always enabled from 5B). Point 5 agreed with Remove from list for missing files.
 
 My layout request: a table with these columns:
@@ -326,6 +358,29 @@ Suggestions (A-G, I, J, K approved; H approved with my request for warnings with
    - Sign-in or bot check: holds that website. No auto-retry. Tip: repeated retries are unlikely to help; wait, or change connection in Details (IP risk).
    - Missing/broken tool or can't save files (disk, permission): holds the queue. Tip: fix first, then Retry now.
 3. Errors for one video: show Error and continue. Two failures in a row from one website with unrecognised errors hold that website.
+
+### 5B details (2026-12-01; all approved)
+These fill gaps in the approved design above. All approved (including 5D).
+1. Order: waiting items start in the order they joined the queue. Resume, Retry or Start again while another runs puts the item next in line; several keep the order pressed. No manual reordering in 5B. The table stays newest first, so waiting items run from the bottom up.
+2. Waiting row: X cancels; Pause takes it out of the queue (Paused until Resume).
+3. Gap: about 30 s before the next item from the same website, after one finishes, fails, is paused or cancelled, with a countdown on the waiting row. A different website, or no recent download from it, starts at once. Fixed value, no skip button or setting.
+4. Fresh details: an item that had to wait reads its details again when its turn comes; one that starts at once reuses them.
+5. Duplicates and name clashes, both settled before an item joins the queue:
+   - Same link, type and quality in the same folder as an unfinished item: popup "This download is already in the list", with Close (changes nothing) and a second button by the existing item's state. Paused: Resume existing (normal queue rules). Error: Show error (opens Retry / Start again). Downloading, waiting, retry countdown or on hold: Show in list (no change, no early request).
+   - (5D) The existing item keeps its own connection and file name; the popup's buttons never apply the new choices. The popup says if they differ. If resuming or retrying the existing item would use Direct, it shows the IP warning. To use another connection, change it in the existing item's Details (while paused or after an error), then Resume or Retry.
+   - Different download, same file name as an unfinished item in that folder: ask to rename before adding, with a free "name (1)" filled in.
+6. A file with that name appears after the item was added, without Overwrite (my request): keep the old file and save the new one as "name (1)", then "(2)" and so on, skipping names used by files or unfinished items. The row and Details show the final name and why it changed. If you're asked at add time, the Rename / Overwrite choice stays.
+7. Pause queue: pauses the current item and starts nothing; the button becomes Resume queue, which continues that item first. Individually paused items stay paused. While the queue is paused, a row's Resume runs only that item.
+8. After reopening: nothing starts by itself. The queue is paused until Resume queue.
+9. Held website (429, sign-in, bot check): new items for it can be added and show On hold. Get details for it asks for confirmation first.
+
+### Making Details easy to find (2026-12-01; all approved)
+My concern: it isn't clear that clicking the name opens Details. My idea: a guide that plays the first time the app opens, replayable from a Help tab (later milestone).
+1. An always-visible (i) button, named "Details" on hover and for screen readers; clicking the name still works. My comment: it stays visible at the end of the file name, and long names are cut with "..." (placement on the left is taken by the website badge). Claude's suggestions, awaiting my approval:
+   - 1A (approved). Put (i) right after the name. When the name is too long, it is cut with "..." and (i) stays at the cell's right edge. Hovering over a cut name shows it in full.
+   - 1B (approved). Keep a final number such as " (1)" visible when cutting a name ("A very long na... (1)").
+2. (Approved) On hover, the name is underlined with a hand cursor.
+3. (Approved) The guide and Help tab go in M7. It plays automatically the first time only, can be skipped and replayed from Help; the app stays clear without it.
 
 ### Website badges (5A), search and filters (5C) (approved)
 - Website icon before the name (5A), worked out from the link with no requests; name on hover. Original neutral badges (e.g. "YT", globe, course, series), not copies of logos and not downloaded from sites.
@@ -374,7 +429,7 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 - The size estimate imitates yt-dlp's choice, so it can differ from the real download. For streaming manifests it uses bitrate x duration, which can be too high.
 - The local audio test doesn't exercise the same-name video deletion risk (`.m4a` vs `.mp4`); automated tests check that audio is staged.
 - The best streams may use codecs (e.g. AV1) that some players can't play. Format choice is a future feature.
-- Different types can produce the same file name; the app then asks to rename or overwrite.
+- Different types can produce the same file name. If the file appears after the download joined the queue, it is saved as "name (1)" (5B); at add time you are asked.
 - The early existing-file check can't predict every audio extension; then, or if the check fails, the file is detected during or after the download (audio is downloaded first). Renaming after that error isn't checked in advance.
 - 429: the immediate stop covers the download itself. While details are being read (Get details, or the check before resuming), yt-dlp may still retry once.
 - Don't run two copies of the app at once; nothing prevents it, and they share the same list.
@@ -386,6 +441,13 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 - Each automatic retry includes the quick second attempt, so it can contact the site more than once.
 - Automatic retries are not renewed until the user acts, even if some data was downloaded in between.
 - The command-line tool still continues partial files without checking streams.
+- 5B: if the file that appeared is the same video, there are two copies. The download starts again from the beginning under the new name (details are read once more).
+- 5B: the website for the gap and holds is the link's host name (www. removed); YouTube links are one website. Two names for one site count as two.
+- 5B: "next in line" order (Resume while busy) is kept in the saved queue order, but the difference from normal items is forgotten after reopening.
+- 5B: a waiting download reads its details again when it starts (one more request), unlike one that starts at once.
+- 5B: the add-time name clash check compares file names typed or filled in; it can't tell whether two links would otherwise produce the same name.
+- 5B: a hold card is shown only while something waiting is affected; a failed download alone shows just its Error row.
+- 5B: the floating warnings sit over the top right of the table, so they can cover its first rows while shown.
 
 ## 12. Decision log
 | Date | Decision |
@@ -423,3 +485,10 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-12-01 | Milestone 5A passed testing; committed and pushed |
 | 2026-12-01 | Fix dropdown arrows globally now; sizes and speeds change units |
 | 2026-12-01 | 5A fixes A-C passed and were pushed; Details warning fixed separately |
+| 2026-12-01 | Details warning fixed and verified; approved 5B details 1-4 and 7-9 |
+| 2026-12-01 | Approved the duplicate popup buttons and automatic "name (1)" numbering |
+| 2026-12-01 | Approved 5D: a duplicate popup never applies the new connection or name; all 5B details agreed |
+| 2026-12-01 | Approved the (i) Details button right after the name, and cutting long names while keeping a final number |
+| 2026-12-02 | Milestone 5B built; tests 1-11 passed |
+| 2026-12-02 | Warnings float over the page (messages fade, hold cards stay); long names are cut without keeping "(1)"; waiting downloads read details first |
+| 2026-12-01 | Underline the name on hover; first-run guide and Help tab in M7 |
