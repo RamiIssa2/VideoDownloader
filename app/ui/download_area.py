@@ -4,7 +4,6 @@ from functools import partial
 
 from PySide6.QtCore import QPoint, QTimer, Signal
 from PySide6.QtWidgets import (
-    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -21,6 +20,7 @@ from app.infra.settings import Settings
 from app.sites.base import Source
 from app.sites.pages import PAGE_CLASSES
 from app.sites.registry import SOURCES, get_source
+from app.ui.widgets.choice import Choice
 
 _TIP_MILLISECONDS = 5000
 
@@ -58,7 +58,7 @@ class DownloadArea(QWidget):
         row = QHBoxLayout()
         row.setSpacing(10)
         row.addWidget(QLabel(self.tr("Source")))
-        self.selector = QComboBox()
+        self.selector = Choice()
         self.selector.setMinimumWidth(200)
         row.addWidget(self.selector)
         row.addStretch(1)

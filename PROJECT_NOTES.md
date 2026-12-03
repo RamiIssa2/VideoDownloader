@@ -169,7 +169,8 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - fixes5e (any same-named audio file triggers the name clash): REJECTED by me, never applied. Only the same final file name (same extension) should trigger a clash; solve it by controlling the audio format (MP3), see "Audio format plan".
 - [x] fixes5f ("Start now" for downloads waiting out the 30 s gap): tested on my PC (273 tests pass); committed and pushed (2026-12-03)
 - [x] Audio as MP3 (`audio_mp3.zip`): tests 1-8 pass on my PC (278 tests); committed and pushed (2026-12-03)
-- [ ] Dropdown looks (`looks1.zip`): built; not yet tested on my PC
+- Dropdown looks, first try (`looks1.zip`): filter panel passed (committed); single-choice lists failed: no hover colour, darker strips at the top and bottom of the list
+- [ ] Dropdown looks, second try (`looks2.zip`): built; not yet tested on my PC
 
 Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
@@ -184,7 +185,7 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Apply `looks1.zip` (dropdown looks), check it as described in the chat; commit and push.
+1. Apply `looks2.zip` (dropdown lists), check it as described in the chat; commit and push.
 2. Milestone 6 (playlists): Claude proposes the design for approval first. Then 6F (output formats).
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
@@ -426,6 +427,8 @@ The suggested "name (1)" skips a number when a file with that name exists in ANY
 
 ### Dropdown looks (2026-12-03, built in looks1.zip)
 - Choice lists (the ones with one choice): the list and its items share one background; only the item under the mouse (or chosen with the keyboard) is highlighted.
+  - Why the first try failed: Qt (Fusion) draws the lists as a menu over the box, which ignores the style sheet's item colours and adds darker strips (menu margins). Second try: the app style no longer asks for that menu style (`_ListStyle` in `app/ui/theme.py`, so the list opens below the box), and every list is a `Choice` (`app/ui/widgets/choice.py`) with a styled item delegate. New theme colour "hover".
+  - Side effect to check: the list now opens below the box and not over it.
 - Filters panel: every item shares the panel's background; the choices under each heading (Website, Status...) are indented a little so the headings stand out; "Keep unfinished downloads visible" is not indented.
 - Not checked in Claude's environment (no real Qt): how it really looks.
 

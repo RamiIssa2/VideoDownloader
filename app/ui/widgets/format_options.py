@@ -1,6 +1,6 @@
 """Download type, quality and estimated size."""
 
-from PySide6.QtWidgets import QComboBox, QFormLayout, QWidget
+from PySide6.QtWidgets import QFormLayout, QWidget
 
 from app.core.formatting import format_size
 from app.core.models import DownloadMode, VideoInfo
@@ -11,6 +11,7 @@ from app.core.selection import (
     has_audio_only_stream,
     qualities,
 )
+from app.ui.widgets.choice import Choice
 from app.ui.widgets.common import plain_label
 from app.ui.widgets.short_warning import ShortWarning
 
@@ -23,12 +24,12 @@ class FormatOptions(QWidget):
         form.setContentsMargins(0, 0, 0, 0)
         form.setVerticalSpacing(10)
         form.setHorizontalSpacing(14)
-        self.type = QComboBox()
+        self.type = Choice()
         form.addRow(self.tr("Download type"), self.type)
         # The label is kept so that the whole quality row can be hidden.
         self.quality_label = plain_label()
         self.quality_label.setText(self.tr("Quality"))
-        self.quality = QComboBox()
+        self.quality = Choice()
         form.addRow(self.quality_label, self.quality)
         self.size = plain_label("muted")
         form.addRow(self.size)

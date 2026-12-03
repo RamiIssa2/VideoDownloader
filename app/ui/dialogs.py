@@ -3,7 +3,6 @@
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QComboBox,
     QDialog,
     QFormLayout,
     QHBoxLayout,
@@ -14,6 +13,7 @@ from PySide6.QtWidgets import (
 
 from app.core.models import ConnectionMode, DownloadMode
 from app.core.table_view import record_error, website
+from app.ui.widgets.choice import Choice
 from app.ui.widgets.common import plain_label
 from app.ui.widgets.short_warning import ShortWarning
 
@@ -116,7 +116,7 @@ class DetailsDialog(QDialog):
         link_row.addWidget(copy)
         form.addRow(self.tr("Link"), link_row)
 
-        self.connection = QComboBox()
+        self.connection = Choice()
         self.connection.addItem(
             self.tr("System proxy"), ConnectionMode.SYSTEM_PROXY.value)
         self.connection.addItem(self.tr("Direct"), ConnectionMode.DIRECT.value)

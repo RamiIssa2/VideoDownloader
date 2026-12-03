@@ -2,7 +2,6 @@
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QComboBox,
     QFormLayout,
     QToolButton,
     QVBoxLayout,
@@ -10,6 +9,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.models import ConnectionMode
+from app.ui.widgets.choice import Choice
 from app.ui.widgets.short_warning import ShortWarning
 
 
@@ -31,7 +31,7 @@ class AdvancedSettings(QWidget):
         self._body = QWidget()
         self.form = QFormLayout(self._body)
         self.form.setContentsMargins(18, 0, 0, 0)
-        self.connection = QComboBox()
+        self.connection = Choice()
         self.connection.addItem(
             self.tr("System proxy"), ConnectionMode.SYSTEM_PROXY.value)
         self.connection.addItem(self.tr("Direct"), ConnectionMode.DIRECT.value)

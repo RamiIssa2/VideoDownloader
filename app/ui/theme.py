@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QProxyStyle, QStyle
 
 # Small images the style sheet needs. Qt wants forward slashes, and picks the
 # "@2x" versions by itself on scaled displays.
@@ -13,7 +13,7 @@ DARK = {
     "window": "#1e1f22", "sidebar": "#17181a", "field": "#2b2d31",
     "border": "#3f4147", "text": "#e3e5e8", "muted": "#9a9da3",
     "accent": "#3b82f6", "accent_hover": "#5a97f7", "button": "#35373c",
-    "warning": "#f0b35a", "paused": "#6e727a",
+    "warning": "#f0b35a", "paused": "#6e727a", "hover": "#41444b",
 }
 
 _TEMPLATE = """
@@ -45,11 +45,11 @@ QComboBox::down-arrow:disabled {{ image: url("{assets}/arrow_down_disabled.png")
 QComboBoxPrivateContainer {{ background: {field}; border: 1px solid {border};
     border-radius: 6px; }}
 QComboBox QAbstractItemView {{ background: {field}; border: none; outline: 0;
-    padding: 4px; selection-background-color: {button}; selection-color: {text}; }}
+    padding: 4px; selection-background-color: {hover}; selection-color: {text}; }}
 QComboBox QAbstractItemView::item {{ background: transparent; min-height: 24px;
     padding: 2px 8px; border-radius: 4px; }}
 QComboBox QAbstractItemView::item:hover,
-QComboBox QAbstractItemView::item:selected {{ background: {button}; }}
+QComboBox QAbstractItemView::item:selected {{ background: {hover}; }}
 QPushButton {{ background: {button}; border: 1px solid {border};
     border-radius: 6px; padding: 7px 16px; }}
 QPushButton:hover {{ border-color: {accent}; }}
@@ -85,8 +85,18 @@ QPushButton#errorLink {{ background: transparent; border: none; padding: 0;
 """
 
 
+class _ListStyle(QProxyStyle):
+    """Fusion, but drop-down lists open below the box like an ordinary list.
+    Qt's other way (a menu over the box) ignores the style sheet's colours."""
+
+    def styleHint(self, hint, option=None, widget=None, returnData=None):
+        if hint == QStyle.StyleHint.SH_ComboBox_Popup:
+            return 0
+        return super().styleHint(hint, option, widget, returnData)
+
+
 def apply_theme(app: QApplication, colors: dict[str, str] = DARK) -> None:
-    app.setStyle("Fusion")
+    app.setStyle(_ListStyle("Fusion"))
     # Also asks Windows for a dark title bar.
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
     app.setStyleSheet(_TEMPLATE.format(**colors, assets=_ASSETS))
