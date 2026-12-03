@@ -39,6 +39,7 @@ class PendingStore:
             "connection": request.connection.name,
             "overwrite": request.overwrite,
             "streams": [[p.format_id, p.size] for p in request.streams],
+            "audio_mp3": request.audio_mp3,
         }
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -76,6 +77,7 @@ class PendingStore:
                 overwrite=data["overwrite"],
                 mode=DownloadMode[data["mode"]],
                 streams=tuple(StreamPin(str(i), s) for i, s in data["streams"]),
+                audio_mp3=data.get("audio_mp3") is True,
             )
         except FileNotFoundError:
             return None

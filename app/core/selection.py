@@ -29,6 +29,12 @@ def available_modes(info: VideoInfo) -> list[DownloadMode]:
     return modes
 
 
+def has_audio_only_stream(info: VideoInfo) -> bool:
+    """Does the site offer sound on its own? If not, audio has to be taken out
+    of a video file."""
+    return any(f.vcodec == "none" and f.has_audio for f in info.formats)
+
+
 def qualities(info: VideoInfo, mode: DownloadMode) -> list[int]:
     """Quality choices for a type, highest first. Empty for audio only."""
     if mode is DownloadMode.AUDIO_ONLY:
@@ -66,8 +72,10 @@ def _likely_streams(
     if mode is DownloadMode.AUDIO_ONLY:
         if audio_only:
             return [max(audio_only, key=_audio_rank)]
+        # No separate audio: yt-dlp takes the sound out of the smallest video
+        # that has any ("w").
         others = [f for f in formats if f.acodec != "none"]
-        return [max(others, key=_video_rank)] if others else []
+        return [min(others, key=_video_rank)] if others else []
 
     videos = [f for f in formats if f.has_video]
     if mode is DownloadMode.VIDEO_ONLY:

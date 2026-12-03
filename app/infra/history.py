@@ -26,7 +26,7 @@ _COLUMNS = (
     "source_id", "title", "url", "folder", "name", "mode", "max_quality",
     "connection", "overwrite", "streams", "state", "error_kind", "error_detail",
     "file_path", "downloaded", "total", "total_is_estimate", "size", "created",
-    "finished", "queue_pos", "renamed_from",
+    "finished", "queue_pos", "renamed_from", "audio_mp3",
 )
 _CREATE = (
     "CREATE TABLE IF NOT EXISTS downloads ("
@@ -35,7 +35,8 @@ _CREATE = (
     "connection TEXT, overwrite INTEGER, streams TEXT, state TEXT, "
     "error_kind TEXT, error_detail TEXT, file_path TEXT, downloaded INTEGER, "
     "total INTEGER, total_is_estimate INTEGER, size INTEGER, created REAL, "
-    "finished REAL, queue_pos INTEGER DEFAULT 0, renamed_from TEXT)"
+    "finished REAL, queue_pos INTEGER DEFAULT 0, renamed_from TEXT, "
+    "audio_mp3 INTEGER DEFAULT 0)"
 )
 
 
@@ -70,7 +71,8 @@ class HistoryStore:
             # Lists made by earlier versions lack the newer columns.
             have = {row[1] for row in db.execute("PRAGMA table_info(downloads)")}
             for column, kind in (("queue_pos", "INTEGER DEFAULT 0"),
-                                 ("renamed_from", "TEXT")):
+                                 ("renamed_from", "TEXT"),
+                                 ("audio_mp3", "INTEGER DEFAULT 0")):
                 if column not in have:
                     db.execute(f"ALTER TABLE downloads ADD COLUMN {column} {kind}")
 
@@ -88,7 +90,7 @@ class HistoryStore:
             None if record.file_path is None else str(record.file_path),
             record.downloaded, record.total, int(record.total_is_estimate),
             record.size, record.created, record.finished, record.queue_pos,
-            record.renamed_from,
+            record.renamed_from, int(request.audio_mp3),
         )
         columns = ", ".join(_COLUMNS)
         marks = ", ".join("?" * len(_COLUMNS))
@@ -148,6 +150,7 @@ def _record(row: sqlite3.Row) -> DownloadRecord:
         overwrite=bool(row["overwrite"]),
         mode=DownloadMode[row["mode"]],
         streams=tuple(StreamPin(str(i), s) for i, s in json.loads(row["streams"])),
+        audio_mp3=bool(row["audio_mp3"]),
     )
     return DownloadRecord(
         id=row["id"],

@@ -68,6 +68,15 @@ class Settings:
         self._write("auto_retry", bool(enabled))
 
     @property
+    def audio_mp3(self) -> bool:
+        # On unless explicitly turned off.
+        return self._read().get("audio_mp3") is not False
+
+    @audio_mp3.setter
+    def audio_mp3(self, enabled: bool) -> None:
+        self._write("audio_mp3", bool(enabled))
+
+    @property
     def keep_history(self) -> bool:
         # On unless explicitly turned off.
         return self._read().get("keep_history") is not False

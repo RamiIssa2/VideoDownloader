@@ -272,6 +272,7 @@ class DownloadFlowPage(QWidget):
         self._choice = (Path(self.destination.folder.text()), typed or None,
                         self.format_options.mode(),
                         self.format_options.max_quality())
+        self._session.prefer_mp3 = self._settings.audio_mp3
         job = self._session.begin_check(*self._choice)
         self._show_status(self.tr("Checking the file name..."))
         self.progress.set_busy()

@@ -86,6 +86,7 @@ class DownloadRequest:
     overwrite: bool = False          # replace an existing file, once complete
     mode: DownloadMode = DownloadMode.VIDEO_AUDIO
     streams: tuple[StreamPin, ...] = ()  # empty until yt-dlp has chosen
+    audio_mp3: bool = False          # audio only: save as MP3 (best quality)
 
 
 @dataclass(frozen=True)

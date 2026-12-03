@@ -167,7 +167,8 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - [x] 5B fixes (fixes5b, 5c, 5d; see "5B fixes"): tested on my PC, 261 tests pass; committed and pushed (2026-12-02)
 - [x] Milestone 5C (search and filters): tests 1-10 pass on my PC (270 tests); committed and pushed (2026-12-03)
 - fixes5e (any same-named audio file triggers the name clash): REJECTED by me, never applied. Only the same final file name (same extension) should trigger a clash; solve it by controlling the audio format (MP3), see "Audio format plan".
-- [ ] fixes5f ("Start now" for downloads waiting out the 30 s gap): built (273 tests in Claude's environment); not yet tested on my PC
+- [x] fixes5f ("Start now" for downloads waiting out the 30 s gap): tested on my PC (273 tests pass); committed and pushed (2026-12-03)
+- [ ] Audio as MP3 (`audio_mp3.zip`): built (278 tests in Claude's environment); not yet tested on my PC
 
 Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
@@ -182,9 +183,8 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Apply `fixes5f.zip` (Start now), run the tests (expect 273) and the check given in the chat; commit and push.
-2. Answer the questions about the audio format plan (see "Audio format plan"); then Claude builds it.
-3. Milestone 6 (playlists), then 6F (output formats, see below).
+1. Apply `audio_mp3.zip`, run the tests (expect 278) and the audio checks given in the chat; commit and push.
+2. Milestone 6 (playlists), then 6F (output formats).
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
 
@@ -412,10 +412,19 @@ Not checked in Claude's environment (no real Qt): the look and position of the p
 - Audio only, same name again: the name check could not always work out the audio file's extension, so an existing audio file was missed and the download was numbered "(1)" afterwards. My decision: only the same final file name (same extension) is a clash; make the extension predictable by choosing the audio format (MP3) instead of widening the check.
 - The quality list offers every quality the site has (e.g. 4K); only the preselected default is "best up to 1080p".
 
-### Audio format plan (approved in principle 2026-12-03; details being settled)
-- A. When a site has no audio-only stream (Wikimedia): download the smallest file that has audio, and say so in a short warning with "See more". Audio is extracted to MP3 with ffmpeg right away. A setting chooses MP3 or the original audio format.
-- B. Output formats, as a new small milestone 6F after playlists: video Original / mp4 / mkv; audio Original / mp3 / m4a / opus. The default stays Original; a short note says where a conversion loses quality.
-- C. "Start now" for a download that only waits out the 30 s gap (built in fixes5f): replaces Pause on that row; hidden while another download runs, while a hold applies, or while the queue is paused.
+### Audio format (approved 2026-12-03; built in audio_mp3.zip)
+- Setting "Save audio-only downloads as MP3" (Settings page), on by default. On: every audio-only download is converted to MP3 with ffmpeg at the best variable bit rate (`--audio-quality 0`, about 245 kbps). Off: the site's own audio format is kept where the site has a real audio-only file (e.g. .opus from YouTube).
+- Sites with no audio-only file (Wikimedia): always MP3, whatever the setting, because the extension can't be known in advance otherwise; the smallest video that has sound is downloaded (`--format ba/w`) and the sound is taken out of it. A short warning with "See more" shows under the type choice.
+- Because the final name is then exactly `name.mp3`, the same-name check is exact: only a file with that same name and extension is a clash (my decision; a wider "any audio format" check was rejected).
+- The choice is saved with each download (history column `audio_mp3`; old rows count as "no"), so a resumed download keeps it.
+- Lossy: MP3 is a conversion; the size shown for such a site is the video file that is downloaded.
+- Plan: this setting becomes the default of the per-download audio choice in 6F.
+
+### Output formats, milestone 6F (approved 2026-12-03, after playlists)
+Video: Original / mp4 / mkv. Audio: Original / mp3 / m4a / opus. Default Original; a short note says where a conversion loses quality. mp4 from YouTube is mostly a repackaging (no quality loss), but best-quality YouTube streams are VP9/AV1 and some old players dislike them (the alternative is H.264, best up to 1080p).
+
+### "Start now" (approved and built, fixes5f)
+A download that only waits out the 30 s gap shows "Start now" in place of Pause. Hidden while another download runs, a hold applies or the queue is paused.
 
 ## Source and page design (approved)
 Since 5A, source pages only cover the link and options stages (plus the file-name check); downloading, pausing and results happen on the Downloads page.
@@ -520,7 +529,8 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-12-01 | Approved 5D: a duplicate popup never applies the new connection or name; all 5B details agreed |
 | 2026-12-01 | Approved the (i) Details button right after the name, and cutting long names while keeping a final number |
 | 2026-12-02 | Milestone 5B built; tests 1-11 passed |
-| 2026-12-03 | Approved the 5C design; 5C built |
+| 2026-12-03 | Approved the 5C design; 5C built and pushed |
+| 2026-12-03 | Start now built and pushed; audio MP3 setting built (audio_mp3.zip) |
 | 2026-12-02 | Total size from the video's details is kept fixed while downloading (5d); 5B committed and pushed |
 | 2026-12-02 | Warnings float over the page (messages fade, hold cards stay); long names are cut without keeping "(1)"; waiting downloads read details first |
 | 2026-12-01 | Underline the name on hover; first-run guide and Help tab in M7 |

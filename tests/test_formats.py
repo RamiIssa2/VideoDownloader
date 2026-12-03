@@ -5,17 +5,19 @@ from pathlib import Path
 
 import pytest
 
-from app.core.models import DownloadMode, DownloadRequest
+from app.core.models import DownloadMode, DownloadRequest, StreamPin
 from app.core.selection import (
     available_modes,
     default_quality,
     estimate_size,
+    has_audio_only_stream,
     qualities,
 )
 from app.engine.errors import EngineError, ErrorKind, classify
 from app.engine.ytdlp import (
     REQUIRED_TOOLS,
     YtDlpEngine,
+    expected_name,
     output_folders,
     parse_video_info,
     partial_dir,
@@ -118,7 +120,7 @@ def option(command, name):
 
 @pytest.mark.parametrize("mode, selector, extract, sort", [
     (VIDEO, "bv*+ba/b", False, True),
-    (AUDIO, "ba/b", True, False),
+    (AUDIO, "ba/w", True, False),
     (SILENT, "bv", False, True)])
 def test_command_for_each_type(tools, tmp_path, mode, selector, extract, sort):
     command = YtDlpEngine(tools).build_download_command(
@@ -126,7 +128,7 @@ def test_command_for_each_type(tools, tmp_path, mode, selector, extract, sort):
     assert option(command, "--format") == selector
     assert ("--extract-audio" in command) is extract
     assert ("--format-sort" in command) is sort
-    assert "--audio-format" not in command  # no conversion to a chosen format
+    assert "--audio-format" not in command  # not asked for MP3 here
 
 
 def test_partial_files_are_separate_per_type_and_quality(tmp_path):
@@ -226,3 +228,69 @@ def test_no_estimate_if_segment_lengths_are_missing():
         {"vcodec": "none", "acodec": "mp4a", "tbr": 80,
          "fragments": [{"url": "a"}, {"url": "b"}, {"duration": 2.0}]}]}))
     assert estimate_size(info, AUDIO, None) is None
+
+
+COMBINED_ONLY = info_from(
+    {"vcodec": "vp9", "acodec": "opus", "height": 2160, "filesize": 9000},
+    {"vcodec": "vp9", "acodec": "opus", "height": 360, "filesize": 300})
+
+
+def test_a_site_without_audio_only_streams_uses_its_smallest_video():
+    assert not has_audio_only_stream(COMBINED_ONLY)
+    assert has_audio_only_stream(SEPARATE)
+    assert estimate_size(COMBINED_ONLY, AUDIO, None) == 300
+
+
+def test_mp3_is_asked_for_only_when_the_request_says_so(tools, tmp_path):
+    engine = YtDlpEngine(tools)
+    plain = engine.build_download_command(
+        DownloadRequest(URL, tmp_path, mode=AUDIO))
+    mp3 = engine.build_download_command(
+        DownloadRequest(URL, tmp_path, mode=AUDIO, audio_mp3=True))
+    assert "--audio-format" not in plain
+    assert option(mp3, "--audio-format") == "mp3"
+    assert option(mp3, "--audio-quality") == "0"  # best variable bit rate
+    pinned = engine.build_download_command(DownloadRequest(
+        URL, tmp_path, mode=AUDIO, audio_mp3=True,
+        streams=(StreamPin("18", None),)))
+    assert option(pinned, "--audio-format") == "mp3"
+    video_request = engine.build_download_command(
+        DownloadRequest(URL, tmp_path, mode=VIDEO, audio_mp3=True))
+    assert "--audio-format" not in video_request
+
+
+def test_the_expected_name_is_mp3_whatever_the_source_is():
+    line = "NAMECHECK|" + json.dumps(
+        {"filename": "C:\\V\\n.webm", "ext": "webm", "acodec": "something"})
+    assert expected_name(line, AUDIO) is None  # unknown: can't be told
+    assert expected_name(line, AUDIO, audio_mp3=True) == "n.mp3"
+    assert expected_name(line, VIDEO, audio_mp3=True) == "n.webm"
+
+
+def test_audio_is_always_mp3_when_the_site_has_no_audio_only_file():
+    from app.core.session import DownloadSession
+    session = DownloadSession(None)
+    session.info = COMBINED_ONLY
+    assert session.prefer_mp3  # the default
+    session.prefer_mp3 = False
+    assert session._wants_mp3(AUDIO)          # forced: nothing else is predictable
+    assert not session._wants_mp3(VIDEO)
+    session.info = SEPARATE
+    assert not session._wants_mp3(AUDIO)      # a real audio stream: the setting rules
+    session.prefer_mp3 = True
+    assert session._wants_mp3(AUDIO)
+
+
+def test_the_mp3_choice_is_saved_with_the_download(tmp_path):
+    from app.core.models import DownloadRecord
+    from app.infra.history import HistoryStore
+    from app.infra.settings import Settings
+    store = HistoryStore(tmp_path / "h.db")
+    record = DownloadRecord("video_link", "T", DownloadRequest(
+        URL, tmp_path, mode=AUDIO, audio_mp3=True))
+    store.save(record)
+    assert store.load()[0].request.audio_mp3 is True
+    settings = Settings(tmp_path / "s.json")
+    assert settings.audio_mp3 is True  # on unless turned off
+    settings.audio_mp3 = False
+    assert Settings(tmp_path / "s.json").audio_mp3 is False

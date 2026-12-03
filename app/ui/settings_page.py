@@ -51,6 +51,18 @@ class SettingsPage(QWidget):
             "when you close the app. Unfinished ones are always saved."))
         layout.addWidget(history_note)
 
+        self.audio_mp3 = QCheckBox(self.tr("Save audio-only downloads as MP3"))
+        self.audio_mp3.setChecked(settings.audio_mp3)
+        self.audio_mp3.toggled.connect(self._on_audio_mp3)
+        layout.addWidget(self.audio_mp3)
+        audio_note = plain_label("muted")
+        audio_note.setText(self.tr(
+            "Converts the sound to MP3 at the best quality (about 245 kbps), "
+            "which takes a few seconds. When off, the site's own audio format "
+            "is kept (for example .opus from YouTube). Sites with no "
+            "audio-only file always give MP3."))
+        layout.addWidget(audio_note)
+
         note = QLabel(self.tr("More settings, including the theme, are coming later."))
         note.setObjectName("muted")
         note.setWordWrap(True)
@@ -59,6 +71,9 @@ class SettingsPage(QWidget):
 
     def _on_auto_retry(self, enabled: bool) -> None:
         self._settings.auto_retry = enabled
+
+    def _on_audio_mp3(self, enabled: bool) -> None:
+        self._settings.audio_mp3 = enabled
 
     def _on_keep_history(self, keep: bool) -> None:
         remove = False

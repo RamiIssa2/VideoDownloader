@@ -8,9 +8,11 @@ from app.core.selection import (
     available_modes,
     default_quality,
     estimate_size,
+    has_audio_only_stream,
     qualities,
 )
 from app.ui.widgets.common import plain_label
+from app.ui.widgets.short_warning import ShortWarning
 
 
 class FormatOptions(QWidget):
@@ -30,6 +32,10 @@ class FormatOptions(QWidget):
         form.addRow(self.quality_label, self.quality)
         self.size = plain_label("muted")
         form.addRow(self.size)
+        # Only when the site has no audio-only file (e.g. Wikimedia).
+        self.audio_note = ShortWarning("", "")
+        self.audio_note.setVisible(False)
+        form.addRow(self.audio_note)
         self.type.currentIndexChanged.connect(self._on_type_changed)
         self.quality.currentIndexChanged.connect(self._update_size)
 
@@ -77,6 +83,7 @@ class FormatOptions(QWidget):
         self.quality_label.setVisible(bool(choices))
         self._info = info
         self._update_size()
+        self._update_audio_note()
 
     def _update_size(self) -> None:
         if self._info is None:
@@ -85,3 +92,17 @@ class FormatOptions(QWidget):
         self.size.setText(
             self.tr("Estimated download size: unknown") if size is None
             else self.tr("Estimated download size: ~{}").format(format_size(size)))
+
+    def _update_audio_note(self) -> None:
+        info = self._info
+        show = (info is not None and self.mode() is DownloadMode.AUDIO_ONLY
+                and not has_audio_only_stream(info))
+        if show:
+            self.audio_note.set_text(
+                self.tr("This site has no audio-only file. The audio is taken "
+                        "from its smallest video and saved as MP3."),
+                self.tr("The whole video file is downloaded, then the sound is "
+                        "taken out of it with ffmpeg and saved as an MP3 file "
+                        "(best quality). The size shown is the video file that "
+                        "is downloaded; the MP3 is much smaller."))
+        self.audio_note.setVisible(show)
