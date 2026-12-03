@@ -263,6 +263,8 @@ class PlaylistPanel(QWidget):
             return Marker.DOWNLOADED
         if name_in_use(folder, sanitize_filename(entry.title)):
             return Marker.FILE
+        if status == "elsewhere":
+            return Marker.ELSEWHERE
         if self._seen(self._choice.info.playlist_id if self._choice else ""):
             return Marker.NEW
         return None

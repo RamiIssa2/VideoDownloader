@@ -384,15 +384,22 @@ class DownloadManager:
         return len(created), len(items) - len(created)
 
     def video_status(self, url: str, folder: Path) -> str | None:
-        """What the list knows about a video link: "list" if it is waiting or
-        running in this folder, "done" if it was downloaded before."""
+        """What the list knows about a video link, for this folder: "list" if it
+        is waiting or running here; "done" if it finished here and its file is
+        still there; "elsewhere" if it finished only in another folder; None
+        if nothing is known (including a finished file that was deleted)."""
         found = None
         for record in self.records:
             if record.request.url.strip() != url.strip():
                 continue
-            if record.is_unfinished and self._same_folder(record.request.folder, folder):
-                return "list"
-            if not record.is_unfinished:
+            here = self._same_folder(record.request.folder, folder)
+            if record.is_unfinished:
+                if here:
+                    return "list"
+                continue
+            if not here:
+                found = found or "elsewhere"
+            elif record.file_path is not None and Path(record.file_path).exists():
                 found = "done"
         return found
 

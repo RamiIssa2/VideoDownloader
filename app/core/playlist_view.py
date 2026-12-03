@@ -33,12 +33,18 @@ BIG_LIST = 30    # above this many ticked videos, say how long it takes
 class Marker(Enum):
     IN_LIST = "Already in the list"
     DOWNLOADED = "Downloaded before"
+    ELSEWHERE = "Downloaded in another folder"
     FILE = "File found"
     NEW = "New"
 
 
 # Marks a video: given the entry and the playlist folder, say what is known.
 MarkerFinder = Callable[[PlaylistEntry, Path], Marker | None]
+
+# Videos ticked at first, and those left unticked.
+_WANTED = (None, Marker.NEW, Marker.ELSEWHERE)
+_SKIPPED = (Marker.DOWNLOADED, Marker.FILE)
+_SKIPPED_OR_LISTED = (Marker.DOWNLOADED, Marker.FILE, Marker.IN_LIST)
 
 
 @dataclass(frozen=True)
@@ -68,6 +74,7 @@ class PlaylistChoice:
         self._names: dict[int, str] = {}
         self._rows: list[PlaylistRow] = []
         self._ticked: set[int] = set()
+        self._touched: set[int] = set()   # ticked or unticked by hand
         self.set_folder(folder, reset_ticks=True)
 
     # ----- the rows -----
@@ -93,15 +100,20 @@ class PlaylistChoice:
         usable = {r.entry.position for r in rows if r.selectable}
         if reset_ticks:
             self._ticked = {r.entry.position for r in rows
-                            if r.selectable and r.marker in (None, Marker.NEW)}
+                            if r.selectable and r.marker in _WANTED}
         else:
             self._ticked &= usable
-            # A video that is now marked as downloaded or found is unticked,
-            # like when the list is first shown. Others keep their tick.
+            # The screen should match a fresh read: a video that is now marked
+            # as downloaded or found is unticked; one that is no longer marked
+            # is ticked again unless it was ticked or unticked by hand.
             for row in rows:
-                if (row.marker in (Marker.DOWNLOADED, Marker.FILE)
-                        and before.get(row.entry.position) != row.marker):
-                    self._ticked.discard(row.entry.position)
+                position = row.entry.position
+                was = before.get(position)
+                if (row.marker in _SKIPPED and was != row.marker):
+                    self._ticked.discard(position)
+                elif (row.selectable and row.marker in _WANTED
+                      and was in _SKIPPED_OR_LISTED and position not in self._touched):
+                    self._ticked.add(position)
 
     @property
     def rows(self) -> list[PlaylistRow]:
@@ -142,19 +154,29 @@ class PlaylistChoice:
         row = next((r for r in self._rows if r.entry.position == position), None)
         if row is None or not row.selectable:
             return
-        (self._ticked.add if on else self._ticked.discard)(position)
+        (self._ticked.add if on else self._discard)(position)
+        self._touched.add(position)
+
+    def _discard(self, position: int) -> None:
+        self._ticked.discard(position)
 
     def select_all(self) -> None:
-        """Every video that can be ticked, on every page."""
-        self._ticked = {r.entry.position for r in self._rows if r.selectable}
+        """Every video that can be ticked, on every page, except those already
+        downloaded or found in this folder (tick those by hand for a copy)."""
+        self._set_ticks(lambda r: r.marker not in (Marker.DOWNLOADED, Marker.FILE))
 
     def select_none(self) -> None:
-        self._ticked.clear()
+        self._set_ticks(lambda r: False)
 
     def select_new(self) -> None:
-        """Only the videos with no mark, or marked as new."""
+        """Only the videos with no mark, or marked as new or as downloaded in
+        another folder."""
+        self._set_ticks(lambda r: r.marker in _WANTED)
+
+    def _set_ticks(self, wanted) -> None:
         self._ticked = {r.entry.position for r in self._rows
-                        if r.selectable and r.marker in (None, Marker.NEW)}
+                        if r.selectable and wanted(r)}
+        self._touched.clear()
 
     @property
     def selected_count(self) -> int:

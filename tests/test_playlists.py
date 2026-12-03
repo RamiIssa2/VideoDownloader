@@ -236,7 +236,10 @@ def test_marks_and_what_they_allow():
     choice.tick(2, True)                  # downloaded before: another copy is ok
     assert choice.is_ticked(2)
     choice.select_all()
-    assert choice.selected_count == 4     # all but the one in the list
+    assert choice.selected_count == 2     # not those in the list, downloaded or found
+    choice.tick(2, True)
+    choice.tick(3, True)
+    assert choice.selected_count == 4     # by hand, another copy is fine
     choice.select_new()
     assert {p for p in range(1, 6) if choice.is_ticked(p)} == {4, 5}
     choice.select_none()
@@ -349,3 +352,42 @@ def test_numbers_have_the_same_width_as_the_file_names(tmp_path):
                             lambda e, f: None)
     assert choice.number_text(7) == "007"
     assert choice.file_name(7, True) == "007 - T7"
+
+
+def test_status_looks_at_the_folder_and_whether_the_file_is_still_there(world):
+    from app.core.models import RecordState
+    folder = world.folder / "L"
+    world.manager.add_playlist(items(folder, 1))
+    record = world.manager.records[0]
+    file = folder / "one.mp4"
+    folder.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(b"x")
+    record.state, record.file_path = RecordState.COMPLETE, file
+    link = f"{URL}&n=1"
+    assert world.manager.video_status(link, folder) == "done"
+    assert world.manager.video_status(link, world.folder / "other") == "elsewhere"
+    file.unlink()                                  # deleted: no mark at all
+    assert world.manager.video_status(link, folder) is None
+
+
+def test_a_video_downloaded_elsewhere_is_ticked_and_marks_follow_the_folder(tmp_path):
+    marks = {"here": {1: Marker.DOWNLOADED, 2: Marker.ELSEWHERE}, "none": {}}
+
+    def find(entry, folder):
+        return marks[folder.name].get(entry.position)
+
+    info = info_of("a", "b", "c")
+    choice = PlaylistChoice(info, tmp_path / "none", find)
+    assert choice.selected_count == 3
+    choice.set_folder(tmp_path / "here")                  # 1 is now marked
+    assert [choice.is_ticked(p) for p in (1, 2, 3)] == [False, True, True]
+    choice.set_folder(tmp_path / "none")                  # back: ticked again
+    assert [choice.is_ticked(p) for p in (1, 2, 3)] == [True, True, True]
+    choice.set_folder(tmp_path / "here")
+    choice.tick(1, True)                                  # my own choice stays
+    choice.set_folder(tmp_path / "none")
+    assert choice.is_ticked(1)
+    choice.tick(1, False)
+    choice.set_folder(tmp_path / "here")
+    choice.set_folder(tmp_path / "none")
+    assert not choice.is_ticked(1)                        # unticked by hand
