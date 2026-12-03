@@ -103,6 +103,13 @@ class DetailsDialog(QDialog):
                 Qt.TextInteractionFlag.TextSelectableByMouse)
             form.addRow(label, text)
 
+        if record.playlist_id:
+            text = plain_label()
+            text.setText(self.tr("{}, video {} of {}").format(
+                record.playlist_title or self.tr("(unnamed playlist)"),
+                record.playlist_pos, record.playlist_total))
+            form.addRow(self.tr("Playlist"), text)
+
         self.link = QLineEdit(record.request.url)
         self.link.setReadOnly(True)
         self.link.setCursorPosition(0)

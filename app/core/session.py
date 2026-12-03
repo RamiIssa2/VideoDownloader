@@ -112,7 +112,9 @@ class DownloadSession:
             except ProcessStopped:
                 return Outcome(OutcomeKind.STOPPED)
             except EngineError as exc:
-                log.error("Failed: %s %s", exc.kind.name, exc.detail)
+                # A playlist link is not a failure: its list is the answer.
+                (log.info if exc.kind is ErrorKind.PLAYLIST else log.error)(
+                    "Failed: %s %s", exc.kind.name, exc.detail)
                 return Outcome(OutcomeKind.FAILED, error=exc)
             except Exception:
                 log.exception("Unexpected error")
@@ -121,14 +123,16 @@ class DownloadSession:
 
         return job
 
-    def begin_fetch(self, url: str, connection: ConnectionMode) -> Job:
+    def begin_fetch(self, url: str, connection: ConnectionMode,
+                    playlist: bool = False) -> Job:
         self._require(State.IDLE, State.READY)
         self.info = None
         self._fetch_details = (url.strip(), connection)
         job = self._new_job(lambda: Outcome(
             OutcomeKind.FETCHED,
             info=self._engine.get_video_info(
-                url, connection, stop=stop, extra_args=self._extra_args)))
+                url, connection, stop=stop, extra_args=self._extra_args,
+                playlist=playlist)))
         stop = self._stop
         self.state = State.FETCHING
         return job

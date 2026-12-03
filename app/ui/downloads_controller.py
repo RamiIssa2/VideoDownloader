@@ -57,6 +57,17 @@ class DownloadsController(QObject):
             session, folder, name, mode, max_quality, overwrite,
             *self._callbacks()))
 
+    def add_playlist(self, items) -> None:
+        """Queue the chosen videos of a playlist. Nothing is requested now; the
+        first one starts when it may, the rest follow with the usual wait."""
+        added, skipped = self.manager.add_playlist(items)
+        self.start_next()
+        self.changed.emit()
+        text = self.tr("Added {} videos to the queue.").format(added)
+        if skipped:
+            text += " " + self.tr("{} were already waiting and were skipped.").format(skipped)
+        self.message.emit(text)
+
     def resume(self, record_id: int) -> bool:
         self.message.emit("")
         return self._run(self.manager.resume(record_id, *self._callbacks()))

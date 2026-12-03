@@ -76,6 +76,30 @@ class Settings:
     def audio_mp3(self, enabled: bool) -> None:
         self._write("audio_mp3", bool(enabled))
 
+    def _number(self, key: str, default: int, low: int, high: int) -> int:
+        value = self._read().get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return max(low, min(high, value))
+        return default
+
+    @property
+    def gap_seconds(self) -> int:
+        """Wait between downloads from the same website (10-120, default 30)."""
+        return self._number("gap_seconds", 30, 10, 120)
+
+    @gap_seconds.setter
+    def gap_seconds(self, seconds: int) -> None:
+        self._write("gap_seconds", int(seconds))
+
+    @property
+    def playlist_page_size(self) -> int:
+        """Videos shown on one page of a playlist (5-50, default 15)."""
+        return self._number("playlist_page_size", 15, 5, 50)
+
+    @playlist_page_size.setter
+    def playlist_page_size(self, count: int) -> None:
+        self._write("playlist_page_size", int(count))
+
     @property
     def keep_history(self) -> bool:
         # On unless explicitly turned off.

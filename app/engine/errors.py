@@ -12,12 +12,20 @@ class ErrorKind(Enum):
     SERVER_UNAVAILABLE = "The server or proxy is temporarily unavailable."
     SIGN_IN_REQUIRED = "The website requires signing in or a verification check."
     UNAVAILABLE = "This video isn't available."
+    # Problems of one video only: they never stop the queue (see the manager).
+    AGE_RESTRICTED = ("Age-restricted: YouTube asks for a sign-in, and this app "
+                      "doesn't use account cookies.")
+    PRIVATE = "This video is private. Only its owner can watch it."
+    MEMBERS_ONLY = "This video is only for the channel's members."
+    PRIVATE_PLAYLIST = ("This playlist is private. In YouTube, set it to "
+                        "Unlisted (anyone with the link can open it), then try "
+                        "again.")
     FORMAT_UNAVAILABLE = ("That type or quality isn't available now. Cancel, then "
                           "get the details again.")
     CANT_RESUME = ("This download can't be resumed. It needs to start again from "
                    "the beginning.")
     DRM = "This content is copy-protected (DRM) and can't be downloaded."
-    PLAYLIST = "This is a playlist link. Playlists aren't supported yet."
+    PLAYLIST = "This is a playlist link."
     FILE_EXISTS = "A file with this name already exists. Nothing was changed."
     TOOL_MISSING = "A required tool is missing from the tools folder."
     TOOL_PROBLEM = "A download tool failed to run correctly."
@@ -28,10 +36,11 @@ class ErrorKind(Enum):
 class EngineError(Exception):
     """An expected failure, with a category the UI can act on."""
 
-    def __init__(self, kind: ErrorKind, detail: str = "") -> None:
+    def __init__(self, kind: ErrorKind, detail: str = "", playlist=None) -> None:
         super().__init__(detail or kind.value)
         self.kind = kind
         self.detail = detail
+        self.playlist = playlist  # for PLAYLIST: the list the link points to
 
     @property
     def user_message(self) -> str:
@@ -47,8 +56,14 @@ _PATTERNS: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
                               "unable to create directory")),
     (ErrorKind.UNSUPPORTED_SITE, ("unsupported url",)),
     (ErrorKind.RATE_LIMITED, ("http error 429", "too many requests", "rate-limit")),
-    (ErrorKind.SIGN_IN_REQUIRED, ("sign in to", "login required", "private video",
-                                  "members-only", "confirm your age")),
+    # One video's problems come before the website-wide "sign in" check.
+    (ErrorKind.AGE_RESTRICTED, ("confirm your age", "age-restricted",
+                                "inappropriate for some users")),
+    (ErrorKind.PRIVATE_PLAYLIST, ("playlist is private", "playlist does not exist",
+                                  "this playlist type is unviewable")),
+    (ErrorKind.PRIVATE, ("private video",)),
+    (ErrorKind.MEMBERS_ONLY, ("members-only", "members only", "join this channel")),
+    (ErrorKind.SIGN_IN_REQUIRED, ("sign in to", "login required")),
     (ErrorKind.FORMAT_UNAVAILABLE, ("requested format is not available",)),
     (ErrorKind.UNAVAILABLE, ("video unavailable", "has been removed",
                              "not available", "http error 404")),

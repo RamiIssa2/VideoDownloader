@@ -170,7 +170,8 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - [x] fixes5f ("Start now" for downloads waiting out the 30 s gap): tested on my PC (273 tests pass); committed and pushed (2026-12-03)
 - [x] Audio as MP3 (`audio_mp3.zip`): tests 1-8 pass on my PC (278 tests); committed and pushed (2026-12-03)
 - Dropdown looks, first try (`looks1.zip`): filter panel passed (committed); single-choice lists failed: no hover colour, darker strips at the top and bottom of the list
-- [ ] Dropdown looks, second try (`looks2.zip`): built; not yet tested on my PC
+- [x] Dropdown looks, second try (`looks2.zip`): tests 1-4 pass on my PC (278 tests); committed and pushed (2026-12-03)
+- [ ] Milestone 6 (playlists): design approved (2026-12-03). Step 1 built in `playlists1.zip` (301 tests), waiting for my tests. Steps 2 and 3 after.
 
 Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
@@ -185,8 +186,9 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Apply `looks2.zip` (dropdown lists), check it as described in the chat; commit and push.
-2. Milestone 6 (playlists): Claude proposes the design for approval first. Then 6F (output formats).
+1. Test Milestone 6 step 1 (`playlists1.zip`; see "Milestone 6 step 1 tests"): local test playlist first, then my own tiny Unlisted YouTube playlist; commit and push.
+2. Claude builds step 2 (collapsing playlist header rows) and step 3 ("Read exact qualities and size", per-video type/quality, on/off setting for the wait before reading details).
+3. Then 6F (output formats), 7 (log viewer, settings, updates, polish, guide and Help), 8 (packaging).
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
 
@@ -422,6 +424,28 @@ Not checked in Claude's environment (no real Qt): the look and position of the p
 - Lossy: MP3 is a conversion; the size shown for such a site is the video file that is downloaded.
 - Plan: this setting becomes the default of the per-download audio choice in 6F.
 
+### Milestone 6 design (approved 2026-12-03)
+Idea: a playlist becomes ordinary downloads in the queue, one per chosen video (so gap, holds, pause, resume, search and filters all work). One listing request reads the playlist (titles, lengths, ids only); each video's details are read only when its own turn comes, like a single video.
+Settled:
+1. A link with both a video and a playlist asks first ("This video only" / "Show the playlist"), before any request; a pure playlist link goes to the item list. YouTube only for now (other sites only if yt-dlp reports a playlist).
+2. Item list: checkbox, number, title, length; Select all / none; "12 of 40 selected" counts the whole playlist; a fixed-height scrollable box (same size for short and long lists, does not stretch the page) with pages of 15 videos (Settings, Advanced: 5-50); e.g. 42 videos = 3 pages, the last with 12. Private/deleted videos greyed out and not tickable (kept as a precaution). A repeated video is shown as "Repeat of #5", unticked and not tickable.
+3. Type: video with audio / audio only / video without audio; quality "best up to" from a fixed list (2160, 1440, 1080, 720, 480, 360), default 1080. If the cap is not available: the closest below; if all are above: the smallest; if the cap is above the best: the best (yt-dlp format sorting `res:N`). Details show the quality really used. MP3 setting applies to audio only.
+4. Names: original video titles, editable per video; naming option "Original title" (default) or "01 - Original title" (number = position in the playlist). Subfolder named after the playlist (editable, made safe for Windows), created when the first video starts.
+5. In the Downloads list: each playlist has a header row (arrow, name, "5 of 12 finished", small overall bar, "Cancel remaining"); its videos are normal rows below it, indented, collapsible; the header shows when at least one of its videos matches the search/filters. Details shows "Playlist: name, video 3 of 12". Search finds videos by playlist name.
+6. Failures: private, deleted or age-restricted video -> error on its own row, the queue goes on. 429, sign-in demand or network problem stop the queue as today. Never cookies. Age-restricted videos need a sign-in; no workaround is built (message: "Age-restricted: YouTube asks for a sign-in, and this app doesn't use account cookies"). Possible later: an optional separate account, my decision with the risk explained.
+7. Own private playlists: set them to Unlisted on YouTube (works without sign-in), set back to Private afterwards. Not supported with a clear message: YouTube Mix/radio (endless), private lists such as Watch later or Liked videos.
+8. Gap: one setting "Wait between downloads from the same website" in advanced settings, default 30 s, range 10-120 s, warning below 30 s ("Short waits make a temporary block more likely"); applies to everything. Rough reference (from memory of yt-dlp notes, not verified): YouTube is reported to limit guests to about 300 videos per hour.
+9. Big playlists: note above 30 ticked videos ("About N minutes in total because of the wait between downloads", using the gap setting); limit 200 per add.
+10. A video already in the list (same link, type, folder) is skipped and a message says how many.
+11. Test: local test playlist on the test server for most testing; plus my own Unlisted YouTube playlist of 3-5 short videos.
+Build order: (1) playlist list, names, subfolder, gap setting, failure handling; (2) the collapsing header; (3) the "Read exact qualities and size" link.
+A2 (approved, final: back to the original proposal, no batch "Read details" step): ticking a video shows its name box (step 1). Step 3 adds per-video type and "up to" quality and a link "Read exact qualities and size", which reads that one video's details only when clicked (real quality list and size); details read are reused at download if less than an hour old. The wait before reading is a setting in Settings, Advanced, on/off (my suggestion: on by default, about 5 s, with a warning when off; to confirm when step 3 is built). Numbering applies to the whole list only.
+D2 (approved; continuing a playlist): an existing subfolder is reused ("Continuing in the existing folder"); each video gets a marker: Downloaded before (history, exact by link), Already in the list (cannot be ticked), File found (name match in the subfolder, any extension, hint only), New (playlist seen before and video not known); a "Select new videos only" button; marked videos unticked by default. If history is cleared only the file-name hint remains; if the playlist title changes the folder name changes (editable). Known imprecision: a video I skipped earlier in a playlist I have seen also shows "New".
+
+### Milestone 6 step 1 tests (built 2026-12-03, `playlists1.zip`)
+Built: playlist list screen (paged, fixed height, ticks, names, numbering option, subfolder), video/playlist question, unsupported lists message, one queue item per video, gap setting and page size in Settings, Advanced, Playlist line in Details, private/deleted/age-restricted/members-only as per-video errors, `scripts/flaky_server.py --playlist`.
+Not verified by Claude (no real Qt or yt-dlp here): layout, fixed height, page buttons, real yt-dlp playlist output.
+
 ### Numbering suggestion note (2026-12-03)
 The suggested "name (1)" skips a number when a file with that name exists in ANY format (e.g. "name (1).ogg" makes the suggestion "name (2)" for an mp3). The name-clash question itself only counts the same name and extension. Kept as it is for now; to be decided if it bothers me.
 
@@ -472,7 +496,6 @@ Since 5A, source pages only cover the link and options stages (plus the file-nam
 Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matched same-named folders inside `app`; they are now limited to the project root.
 - Log redaction is a safety net: review logs before sharing (e.g. other sites may put tokens in URL paths).
 - Error categories rely on yt-dlp's message wording, which can change.
-- A link to both a video and a playlist currently reads only the video; the choice prompt comes in Milestone 6.
 - YouTube bot check (2026-11-27). A verbose run reached YouTube and still got `LOGIN_REQUIRED`, with tools and Deno detected. Network reputation is a possible cause, not confirmed.
 - Using account cookies with yt-dlp risks a temporary or permanent account ban. Never commit or share cookies or unreviewed verbose output.
 - `youtube:skip=hls` hides HLS-only formats (e.g. some live streams).
@@ -542,6 +565,8 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-12-01 | Approved the (i) Details button right after the name, and cutting long names while keeping a final number |
 | 2026-12-02 | Milestone 5B built; tests 1-11 passed |
 | 2026-12-03 | Approved the 5C design; 5C built and pushed |
+| 2026-12-03 | Milestone 6 design approved (A2 original proposal, pages of 15, D2); step 1 built (playlists1.zip) |
+| 2026-12-03 | Dropdown lists fixed (looks2), tested and pushed; Milestone 6 design proposed |
 | 2026-12-03 | Audio MP3 tested and pushed; dropdown looks built (looks1.zip) |
 | 2026-12-03 | Start now built and pushed; audio MP3 setting built (audio_mp3.zip) |
 | 2026-12-02 | Total size from the video's details is kept fixed while downloading (5d); 5B committed and pushed |

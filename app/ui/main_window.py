@@ -56,8 +56,11 @@ class MainWindow(QMainWindow):
         self.downloads.new_requested.connect(self.show_new_download)
         self.new_download.back_requested.connect(self.show_downloads)
         self.new_download.download_requested.connect(self._start)
+        self.new_download.playlist_requested.connect(self._start_playlist)
         for page in self.new_download.pages.values():
             page.name_in_list = self.controller.manager.name_taken
+            page.video_status = self.controller.manager.video_status
+            page.playlist_seen = self.controller.manager.playlist_seen
 
         self._add_page(self.tr("Downloads"), self.section, self._top,
                        self.show_downloads)
@@ -95,6 +98,11 @@ class MainWindow(QMainWindow):
         self.controller.add(
             start.session, start.folder, start.name, start.mode,
             start.max_quality, start.overwrite)
+        page.accepted()
+        self.show_downloads()
+
+    def _start_playlist(self, page, items) -> None:
+        self.controller.add_playlist(items)
         page.accepted()
         self.show_downloads()
 

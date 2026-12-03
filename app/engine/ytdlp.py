@@ -24,6 +24,8 @@ from app.core.models import (
     DownloadRequest,
     DownloadResult,
     FormatInfo,
+    PlaylistEntry,
+    PlaylistInfo,
     Progress,
     StreamPin,
     VideoInfo,
@@ -40,6 +42,7 @@ from app.engine.process import (
 log = logging.getLogger(__name__)
 
 INFO_TIMEOUT_SECONDS = 180
+PLAYLIST_LIMIT = 200   # videos taken from one playlist
 REQUIRED_TOOLS = ("yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe", "deno.exe")
 
 # Stop a download only after this long with no output (merging can be quiet).
@@ -108,7 +111,8 @@ class YtDlpEngine:
             raise EngineError(ErrorKind.TOOL_MISSING, ", ".join(missing))
 
     def _base_command(
-        self, connection: ConnectionMode, extra_args: tuple[str, ...] = ()
+        self, connection: ConnectionMode, extra_args: tuple[str, ...] = (),
+        playlist: bool = False,
     ) -> list[str]:
         tools = self._tools_dir
         # "--proxy=" (empty value) means a direct connection.
@@ -126,8 +130,10 @@ class YtDlpEngine:
             # Fewer requests: retry known extraction errors once (default is 3).
             "--extractor-retries", "1",
             *extra_args,             # options that belong to one source
-            "--no-playlist",         # video+playlist link: take the video
-            "--flat-playlist",       # pure playlist link: don't process its videos
+            # A link with a video and a playlist gives the video, unless the
+            # person chose the playlist. A pure playlist link gives its list.
+            "--yes-playlist" if playlist else "--no-playlist",
+            "--flat-playlist",       # list the videos, don't process them
         ]
 
     def build_info_command(
@@ -135,9 +141,12 @@ class YtDlpEngine:
         url: str,
         connection: ConnectionMode = ConnectionMode.SYSTEM_PROXY,
         extra_args: tuple[str, ...] = (),
+        playlist: bool = False,
     ) -> list[str]:
         return [
-            *self._base_command(connection, extra_args),
+            *self._base_command(connection, extra_args, playlist),
+            # One more than the limit, to know whether a list was cut.
+            "--playlist-end", str(PLAYLIST_LIMIT + 1),
             "--dump-single-json",
             "--",                    # the URL can never be read as an option
             url,
@@ -475,14 +484,16 @@ class YtDlpEngine:
         connection: ConnectionMode = ConnectionMode.SYSTEM_PROXY,
         stop: threading.Event | None = None,
         extra_args: tuple[str, ...] = (),
+        playlist: bool = False,
     ) -> VideoInfo:
-        """Read a video's details without downloading it. Raises EngineError."""
+        """Read a video's details without downloading it. Raises EngineError.
+        For a playlist link the error has kind PLAYLIST and carries the list."""
         url = validate_url(url)
         self._check_tools()
         log.info("Reading video details (%s): %s", connection.value, url)
 
         try:
-            command = self.build_info_command(url, connection, extra_args)
+            command = self.build_info_command(url, connection, extra_args, playlist)
             extra = () if stop is None else (stop,)
             result = self._runner(command, INFO_TIMEOUT_SECONDS, *extra)
         except subprocess.TimeoutExpired:
@@ -741,8 +752,9 @@ def parse_video_info(output: str) -> VideoInfo:
         raise EngineError(ErrorKind.TOOL_PROBLEM, "Unreadable output") from exc
 
     if data.get("_type") in ("playlist", "multi_video"):
-        log.warning("Playlist link given; not supported yet")
-        raise EngineError(ErrorKind.PLAYLIST)
+        playlist = parse_playlist(data)
+        log.info("Playlist read: %d videos", len(playlist.entries))
+        raise EngineError(ErrorKind.PLAYLIST, playlist=playlist)
 
     # Some sites return a single format at the top level, with no "formats" list.
     raw_formats = data.get("formats") or [data]
@@ -758,6 +770,41 @@ def parse_video_info(output: str) -> VideoInfo:
         formats=formats,
         raw_json=output,
     )
+
+
+_UNAVAILABLE_TITLES = {"[private video]": "Private video",
+                       "[deleted video]": "Deleted video"}
+
+
+def parse_playlist(data: dict) -> PlaylistInfo:
+    """A playlist from yt-dlp's flat listing: titles, lengths and links only."""
+    entries = []
+    for raw in data.get("entries") or []:
+        if not isinstance(raw, dict):
+            continue
+        video_id = str(raw.get("id") or "")
+        title = str(raw.get("title") or "").strip()
+        url = raw.get("url") or raw.get("webpage_url")
+        if not url and video_id and str(raw.get("ie_key")) == "Youtube":
+            url = f"https://www.youtube.com/watch?v={video_id}"
+        reason = _UNAVAILABLE_TITLES.get(title.lower())
+        if reason is None and raw.get("availability") == "private":
+            reason = "Private video"
+        if not str(url or "").startswith(("http://", "https://")):
+            if reason is None:
+                continue  # nothing to download and nothing to explain
+            url = ""
+        duration = raw.get("duration")
+        entries.append(PlaylistEntry(
+            position=len(entries) + 1, video_id=video_id or str(url),
+            title=title or "Untitled", url=str(url),
+            duration_seconds=duration if isinstance(duration, (int, float)) else None,
+            unavailable=reason))
+    return PlaylistInfo(
+        playlist_id=str(data.get("id") or ""),
+        title=str(data.get("title") or "Playlist"),
+        entries=tuple(entries[:PLAYLIST_LIMIT]),
+        more_than_limit=len(entries) > PLAYLIST_LIMIT)
 
 
 def _estimated_size(raw: dict, duration: float | None) -> int | None:

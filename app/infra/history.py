@@ -27,6 +27,7 @@ _COLUMNS = (
     "connection", "overwrite", "streams", "state", "error_kind", "error_detail",
     "file_path", "downloaded", "total", "total_is_estimate", "size", "created",
     "finished", "queue_pos", "renamed_from", "audio_mp3",
+    "playlist_id", "playlist_title", "playlist_pos", "playlist_total",
 )
 _CREATE = (
     "CREATE TABLE IF NOT EXISTS downloads ("
@@ -36,7 +37,8 @@ _CREATE = (
     "error_kind TEXT, error_detail TEXT, file_path TEXT, downloaded INTEGER, "
     "total INTEGER, total_is_estimate INTEGER, size INTEGER, created REAL, "
     "finished REAL, queue_pos INTEGER DEFAULT 0, renamed_from TEXT, "
-    "audio_mp3 INTEGER DEFAULT 0)"
+    "audio_mp3 INTEGER DEFAULT 0, playlist_id TEXT, playlist_title TEXT, "
+    "playlist_pos INTEGER DEFAULT 0, playlist_total INTEGER DEFAULT 0)"
 )
 
 
@@ -72,7 +74,11 @@ class HistoryStore:
             have = {row[1] for row in db.execute("PRAGMA table_info(downloads)")}
             for column, kind in (("queue_pos", "INTEGER DEFAULT 0"),
                                  ("renamed_from", "TEXT"),
-                                 ("audio_mp3", "INTEGER DEFAULT 0")):
+                                 ("audio_mp3", "INTEGER DEFAULT 0"),
+                                 ("playlist_id", "TEXT"),
+                                 ("playlist_title", "TEXT"),
+                                 ("playlist_pos", "INTEGER DEFAULT 0"),
+                                 ("playlist_total", "INTEGER DEFAULT 0")):
                 if column not in have:
                     db.execute(f"ALTER TABLE downloads ADD COLUMN {column} {kind}")
 
@@ -91,6 +97,8 @@ class HistoryStore:
             record.downloaded, record.total, int(record.total_is_estimate),
             record.size, record.created, record.finished, record.queue_pos,
             record.renamed_from, int(request.audio_mp3),
+            record.playlist_id, record.playlist_title, record.playlist_pos,
+            record.playlist_total,
         )
         columns = ", ".join(_COLUMNS)
         marks = ", ".join("?" * len(_COLUMNS))
@@ -169,4 +177,8 @@ def _record(row: sqlite3.Row) -> DownloadRecord:
         finished=row["finished"],
         queue_pos=int(row["queue_pos"] or 0),
         renamed_from=row["renamed_from"],
+        playlist_id=row["playlist_id"],
+        playlist_title=row["playlist_title"],
+        playlist_pos=int(row["playlist_pos"] or 0),
+        playlist_total=int(row["playlist_total"] or 0),
     )

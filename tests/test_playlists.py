@@ -1,0 +1,321 @@
+"""Playlists: reading a list, its link rules, and adding its videos to the queue."""
+
+import json
+from pathlib import Path
+
+from app.core.manager import QUEUED
+from app.core.models import ConnectionMode, DownloadMode, PlaylistItem
+from app.engine.errors import EngineError, ErrorKind, classify
+from app.engine.ytdlp import PLAYLIST_LIMIT, parse_video_info
+from app.infra.settings import Settings
+from app.sites.youtube.rules import LinkKind, link_kind, unsupported_list
+from tests.test_downloads_list import URL, nothing  # noqa: F401
+from tests.test_downloads_list import world  # noqa: F401  (the fixture)
+from tests.test_queue import go, names
+
+YT = "https://www.youtube.com"
+
+
+def listing(entries, **extra):
+    return json.dumps({"_type": "playlist", "id": "PL1", "title": "My list",
+                       "entries": entries, **extra})
+
+
+def entry(n, **extra):
+    return {"id": f"id{n}", "title": f"Video {n}", "duration": 60 + n,
+            "url": f"{YT}/watch?v=id{n}", **extra}
+
+
+def read(output):
+    try:
+        parse_video_info(output)
+    except EngineError as error:
+        assert error.kind is ErrorKind.PLAYLIST
+        return error.playlist
+    raise AssertionError("not a playlist")
+
+
+def test_a_playlist_is_read_with_titles_lengths_and_links():
+    playlist = read(listing([entry(1), entry(2)]))
+    assert playlist.title == "My list" and playlist.playlist_id == "PL1"
+    first, second = playlist.entries
+    assert (first.position, first.video_id, first.title) == (1, "id1", "Video 1")
+    assert first.duration_seconds == 61 and first.url.endswith("id1")
+    assert second.position == 2 and first.unavailable is None
+
+
+def test_private_and_deleted_videos_are_marked_and_still_counted():
+    playlist = read(listing([
+        entry(1), {"id": "x", "title": "[Private video]"},
+        {"id": "y", "title": "[Deleted video]", "url": None}, entry(4)]))
+    assert [e.unavailable for e in playlist.entries] == [
+        None, "Private video", "Deleted video", None]
+    assert [e.position for e in playlist.entries] == [1, 2, 3, 4]
+
+
+def test_a_youtube_entry_without_a_link_gets_a_watch_link():
+    playlist = read(listing([{"id": "abc", "title": "T", "ie_key": "Youtube"}]))
+    assert playlist.entries[0].url == f"{YT}/watch?v=abc"
+
+
+def test_a_list_longer_than_the_limit_is_cut_and_says_so():
+    many = [entry(n) for n in range(1, PLAYLIST_LIMIT + 2)]
+    playlist = read(listing(many))
+    assert len(playlist.entries) == PLAYLIST_LIMIT and playlist.more_than_limit
+    assert not read(listing(many[:5])).more_than_limit
+
+
+def test_link_kinds_are_worked_out_from_the_address_alone():
+    assert link_kind(f"{YT}/watch?v=a")[0] is LinkKind.VIDEO
+    assert link_kind(f"{YT}/playlist?list=PL1") == (LinkKind.LIST, "PL1")
+    assert link_kind(f"{YT}/watch?v=a&list=PL1") == (LinkKind.BOTH, "PL1")
+    assert link_kind("https://youtu.be/a?list=PL1") == (LinkKind.BOTH, "PL1")
+    assert link_kind("not a link")[0] is LinkKind.VIDEO
+
+
+def test_mixes_and_account_lists_are_refused_before_any_request():
+    assert "Mix" in unsupported_list("RDabc")
+    assert "sign-in" in unsupported_list("WL")
+    assert "sign-in" in unsupported_list("LL")
+    assert unsupported_list("PL1") is None and unsupported_list(None) is None
+
+
+def test_one_videos_problems_are_told_apart_from_site_wide_ones():
+    assert classify("ERROR: Sign in to confirm your age") is ErrorKind.AGE_RESTRICTED
+    assert classify("ERROR: Private video. Sign in if you've been granted "
+                    "access") is ErrorKind.PRIVATE
+    assert classify("ERROR: Join this channel to get access to members-only "
+                    "content") is ErrorKind.MEMBERS_ONLY
+    assert classify("ERROR: This playlist is private") is ErrorKind.PRIVATE_PLAYLIST
+    assert classify("ERROR: Sign in to confirm you're not a bot") is ErrorKind.SIGN_IN_REQUIRED
+
+
+def items(folder, count=3, **extra):
+    return [PlaylistItem(
+        source_id="video_link", url=f"{URL}&n={n}", title=f"Video {n}",
+        name=f"Video {n}", folder=folder, mode=DownloadMode.VIDEO_AUDIO,
+        max_quality=720, audio_mp3=False, connection=ConnectionMode.DIRECT,
+        playlist_id="PL1", playlist_title="My list", position=n, total=count,
+        **extra) for n in range(1, count + 1)]
+
+
+def test_playlist_videos_join_the_queue_in_order_and_show_first_on_top(world):
+    folder = world.folder / "My list"
+    added, skipped = world.manager.add_playlist(items(folder))
+    assert (added, skipped) == (3, 0)
+    assert names(world) == ["Video 1", "Video 2", "Video 3"]
+    assert [r.request.name for r in world.manager.records[:3]] == [
+        "Video 1", "Video 2", "Video 3"]
+    record = world.manager.records[0]
+    assert (record.playlist_id, record.playlist_title) == ("PL1", "My list")
+    assert (record.playlist_pos, record.playlist_total) == (1, 3)
+    assert record.request.folder == folder
+
+
+def test_the_first_playlist_video_starts_and_the_rest_wait_the_gap(world):
+    world.manager.add_playlist(items(world.folder / "L"))
+    first = world.manager.next_job(nothing, nothing)
+    assert callable(first)
+    go(world, first, "ok")
+    assert world.manager.next_job(nothing, nothing) is None   # the gap
+    assert len(world.manager.queue) == 2
+    world.now += world.manager.gap_seconds
+    assert world.manager.next_job(nothing, nothing) is not None
+
+
+def test_a_failed_video_does_not_stop_the_others(world):
+    world.manager.add_playlist(items(world.folder / "L"))
+    result = go(world, world.manager.next_job(nothing, nothing),
+                "ERROR: Sign in to confirm your age")
+    assert result.record.error_kind == ErrorKind.AGE_RESTRICTED.name
+    assert not world.manager.active_holds()
+    world.now += world.manager.gap_seconds
+    assert world.manager.next_job(nothing, nothing) is not None
+
+
+def test_a_video_already_waiting_is_skipped_not_added_twice(world):
+    folder = world.folder / "L"
+    assert world.manager.add_playlist(items(folder, 2)) == (2, 0)
+    assert world.manager.add_playlist(items(folder, 3)) == (1, 2)
+    assert len(world.manager.queue) == 3
+
+
+def test_playlist_details_survive_a_restart(world):
+    world.manager.add_playlist(items(world.folder / "L", 2))
+    again = type(world.manager)(world.engine, world.manager._history,
+                                world.settings, world.manager._clock)
+    again.load()
+    first = again.records[0]
+    assert (first.playlist_title, first.playlist_pos, first.playlist_total) == (
+        "My list", 1, 2)
+    assert again.queue_paused  # nothing starts by itself after reopening
+
+
+def test_what_the_list_knows_about_a_video(world):
+    folder = world.folder / "L"
+    assert world.manager.video_status(f"{URL}&n=1", folder) is None
+    assert not world.manager.playlist_seen("PL1")
+    world.manager.add_playlist(items(folder, 2))
+    assert world.manager.video_status(f"{URL}&n=1", folder) == "list"
+    assert world.manager.video_status(f"{URL}&n=1", world.folder / "other") is None
+    assert world.manager.playlist_seen("PL1")
+
+
+def test_the_wait_between_downloads_is_a_setting(world, tmp_path):
+    settings = Settings(tmp_path / "s.json")
+    assert settings.gap_seconds == 30 and settings.playlist_page_size == 15
+    settings.gap_seconds = 5          # below the lowest sensible value
+    settings.playlist_page_size = 500
+    assert settings.gap_seconds == 10 and settings.playlist_page_size == 50
+    settings.gap_seconds = 60
+    assert Settings(tmp_path / "s.json").gap_seconds == 60
+    world.settings.gap_seconds = 12
+    world.manager.add_playlist(items(world.folder / "L", 2))
+    go(world, world.manager.next_job(nothing, nothing), "ok")
+    world.now += 12
+    assert world.manager.next_job(nothing, nothing) is not None
+
+
+def test_a_playlist_item_with_an_old_database_still_loads(tmp_path):
+    import sqlite3
+    from app.infra.history import HistoryStore
+    path = tmp_path / "h.db"
+    connection = sqlite3.connect(path)
+    connection.execute("CREATE TABLE downloads (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                       "source_id TEXT, title TEXT, url TEXT, folder TEXT)")
+    connection.commit()
+    connection.close()
+    HistoryStore(path)  # opening it adds the new columns
+    connection = sqlite3.connect(path)
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(downloads)")}
+    assert {"playlist_id", "playlist_title", "playlist_pos", "playlist_total"} <= columns
+
+
+# ----- the selection logic behind the item list -----
+
+from app.core.models import PlaylistEntry, PlaylistInfo  # noqa: E402
+from app.core.playlist_view import (  # noqa: E402
+    BIG_LIST, Marker, PlaylistChoice, minutes_text)
+
+
+def info_of(*ids, title="List"):
+    entries = []
+    for n, key in enumerate(ids, start=1):
+        unavailable = "Private video" if key == "private" else None
+        entries.append(PlaylistEntry(
+            n, key, f"Title {key}" if not unavailable else "[Private video]",
+            f"{YT}/watch?v={key}", 60.0, unavailable))
+    return PlaylistInfo("PL1", title, tuple(entries))
+
+
+def choice_of(*ids, marks=None, size=15):
+    marks = marks or {}
+    return PlaylistChoice(info_of(*ids), Path("/x/List"),
+                          lambda entry, folder: marks.get(entry.video_id), size)
+
+
+def test_new_videos_are_ticked_and_unusable_ones_cannot_be():
+    choice = choice_of("a", "private", "a", "b")
+    rows = {r.entry.position: r for r in choice.rows}
+    assert not rows[2].selectable and rows[2].note == "Private video"
+    assert not rows[3].selectable and rows[3].note == "Repeat of #1"
+    assert [choice.is_ticked(p) for p in (1, 2, 3, 4)] == [True, False, False, True]
+    choice.tick(2, True)
+    choice.tick(3, True)
+    assert choice.selected_count == 2     # nothing changed
+
+
+def test_marks_and_what_they_allow():
+    marks = {"a": Marker.IN_LIST, "b": Marker.DOWNLOADED, "c": Marker.FILE,
+             "d": Marker.NEW}
+    choice = choice_of("a", "b", "c", "d", "e", marks=marks)
+    assert [choice.is_ticked(p) for p in range(1, 6)] == [
+        False, False, False, True, True]
+    choice.tick(1, True)                  # already in the list: never
+    assert not choice.is_ticked(1)
+    choice.tick(2, True)                  # downloaded before: another copy is ok
+    assert choice.is_ticked(2)
+    choice.select_all()
+    assert choice.selected_count == 4     # all but the one in the list
+    choice.select_new()
+    assert {p for p in range(1, 6) if choice.is_ticked(p)} == {4, 5}
+    choice.select_none()
+    assert choice.counter_text() == "0 of 5 selected"
+
+
+def test_pages_hold_fifteen_videos_by_default_and_the_last_has_the_rest():
+    choice = choice_of(*[f"v{n}" for n in range(42)])
+    assert choice.page_count == 3
+    assert [len(choice.page_rows())] == [15]
+    choice.go_to_page(2)
+    assert len(choice.page_rows()) == 12
+    assert choice.page_text() == "Page 3 of 3 · videos 31-42 of 42"
+    choice.go_to_page(99)
+    assert choice.page == 2
+    choice.set_page_size(10)
+    assert choice.page_count == 5 and choice.page == 3   # still shows video 31
+    assert choice.counter_text() == "42 of 42 selected"   # all pages count
+
+
+def test_names_are_the_titles_unless_changed_and_may_be_numbered():
+    choice = choice_of("a", "b", "c")
+    assert choice.file_name(1, numbered=False) == "Title a"
+    assert choice.file_name(2, numbered=True) == "02 - Title b"
+    choice.set_name(2, "My own: name?")
+    assert choice.name_text(2) == "My own: name?"
+    assert choice.file_name(2, numbered=False) == sanitize("My own: name?")
+    choice.set_name(2, "")                # empty: back to the title
+    assert choice.name_text(2) == "Title b"
+    big = choice_of(*[f"v{n}" for n in range(120)])
+    assert big.file_name(7, numbered=True).startswith("007 - ")
+
+
+def sanitize(text):
+    from app.core.filenames import sanitize_filename
+    return sanitize_filename(text)
+
+
+def test_the_items_added_follow_the_choices():
+    choice = choice_of("a", "b", "c")
+    choice.tick(2, False)
+    folder = Path("/x/List")
+    built = choice.items("youtube", folder, DownloadMode.AUDIO_ONLY, 720, True,
+                         ConnectionMode.DIRECT, numbered=True)
+    assert [i.name for i in built] == ["01 - Title a", "03 - Title c"]
+    assert [i.position for i in built] == [1, 3] and built[0].total == 3
+    assert all(i.max_quality is None and i.audio_mp3 for i in built)
+    video = choice.items("youtube", folder, DownloadMode.VIDEO_AUDIO, 720, True,
+                         ConnectionMode.DIRECT, numbered=False)
+    assert video[0].max_quality == 720 and not video[0].audio_mp3
+
+
+def test_changing_the_folder_looks_the_marks_up_again():
+    seen = {}
+    info = info_of("a", "b")
+    choice = PlaylistChoice(
+        info, Path("/x/one"),
+        lambda entry, folder: seen.get((entry.video_id, str(folder))))
+    assert choice.selected_count == 2
+    seen[("a", str(Path("/x/two")))] = Marker.IN_LIST
+    choice.set_folder(Path("/x/two"))
+    assert choice.selected_count == 1 and not choice.is_ticked(1)
+
+
+def test_a_long_selection_gets_a_time_note_using_the_wait_setting():
+    assert minutes_text(BIG_LIST, 30) is None
+    assert "16 minutes" in minutes_text(31, 30)
+    assert "10 s" in minutes_text(60, 10)
+
+
+def test_test_server_writes_a_playlist_of_the_media_files(tmp_path):
+    import importlib.util
+    path = Path(__file__).parent.parent / "scripts" / "flaky_server.py"
+    spec = importlib.util.spec_from_file_location("flaky_server", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    (tmp_path / "a b.mp4").write_bytes(b"x")
+    (tmp_path / "c.mp3").write_bytes(b"x")
+    (tmp_path / "fail.txt").write_text("429")
+    assert module.write_playlist(tmp_path, 8000) == 2
+    text = (tmp_path / "playlist.xml").read_text()
+    assert "http://127.0.0.1:8000/a%20b.mp4" in text and "fail.txt" not in text

@@ -34,6 +34,7 @@ def _new_session(engine: YtDlpEngine, source: Source) -> DownloadSession:
 class DownloadArea(QWidget):
     back_requested = Signal()
     download_requested = Signal(object, object)  # the page, its StartRequest
+    playlist_requested = Signal(object, object)  # the page, its PlaylistItems
 
     def __init__(self, engine: YtDlpEngine, settings: Settings) -> None:
         super().__init__()
@@ -83,6 +84,9 @@ class DownloadArea(QWidget):
             page.download_requested.connect(
                 lambda start, page=page:
                     self.download_requested.emit(page, start))
+            page.playlist_requested.connect(
+                lambda items, page=page:
+                    self.playlist_requested.emit(page, items))
             self.pages[source.id] = page
             self._stack.addWidget(page)
             self.selector.addItem(source.name, source.id)

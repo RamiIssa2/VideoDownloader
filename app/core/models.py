@@ -43,6 +43,45 @@ class FormatInfo:
 
 
 @dataclass(frozen=True)
+class PlaylistEntry:
+    """One video of a playlist, as the playlist listing gives it (no details)."""
+
+    position: int                    # 1, 2, 3...
+    video_id: str
+    title: str
+    url: str
+    duration_seconds: float | None = None
+    unavailable: str | None = None   # "Private video" / "Deleted video"
+
+
+@dataclass(frozen=True)
+class PlaylistItem:
+    """A video of a playlist, ready to be added to the Downloads list."""
+
+    source_id: str
+    url: str
+    title: str
+    name: str                        # the file name (without extension)
+    folder: Path
+    mode: "DownloadMode"
+    max_quality: int | None
+    audio_mp3: bool
+    connection: "ConnectionMode"
+    playlist_id: str
+    playlist_title: str
+    position: int
+    total: int
+
+
+@dataclass(frozen=True)
+class PlaylistInfo:
+    playlist_id: str
+    title: str
+    entries: tuple[PlaylistEntry, ...]
+    more_than_limit: bool = False    # the list was cut at the limit
+
+
+@dataclass(frozen=True)
 class VideoInfo:
     video_id: str
     title: str
@@ -124,6 +163,10 @@ class DownloadRecord:
     finished: float | None = None
     queue_pos: int = 0               # above 0: waiting in the queue, in this order
     renamed_from: str | None = None  # the name before "(1)" was added
+    playlist_id: str | None = None   # set for the videos of a playlist
+    playlist_title: str | None = None
+    playlist_pos: int = 0            # the video's number in the playlist
+    playlist_total: int = 0
 
     @property
     def is_unfinished(self) -> bool:

@@ -1,12 +1,17 @@
 """The Settings page. More options arrive in later milestones."""
 
-from PySide6.QtWidgets import QCheckBox, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from app.infra.settings import Settings
 from app.ui.dialogs import ChoiceDialog
 from app.ui.downloads_controller import DownloadsController
+from app.ui.widgets.choice import Choice
 from app.ui.widgets.common import plain_label
 from app.ui.widgets.short_warning import ShortWarning
+
+
+GAP_CHOICES = (10, 15, 20, 30, 45, 60, 90, 120)
+PAGE_CHOICES = (5, 10, 15, 20, 30, 50)
 
 
 class SettingsPage(QWidget):
@@ -63,11 +68,65 @@ class SettingsPage(QWidget):
             "audio-only file always give MP3."))
         layout.addWidget(audio_note)
 
+        advanced = QLabel(self.tr("Advanced"))
+        advanced.setObjectName("sectionTitle")
+        layout.addWidget(advanced)
+
+        self.gap = Choice()
+        for seconds in GAP_CHOICES:
+            self.gap.addItem(self.tr("{} seconds").format(seconds), seconds)
+        self._select(self.gap, settings.gap_seconds)
+        self.gap.currentIndexChanged.connect(self._on_gap)
+        layout.addLayout(self._row(
+            self.tr("Wait between downloads from the same website"), self.gap))
+        self.gap_warning = ShortWarning(
+            self.tr("Short waits make a temporary block more likely."),
+            self.tr("Websites may block a connection that asks for many videos "
+                    "close together. A longer wait is safer, especially for "
+                    "playlists."))
+        layout.addWidget(self.gap_warning)
+        self._update_gap_warning()
+
+        self.page_size = Choice()
+        for count in PAGE_CHOICES:
+            self.page_size.addItem(str(count), count)
+        self._select(self.page_size, settings.playlist_page_size)
+        self.page_size.currentIndexChanged.connect(self._on_page_size)
+        layout.addLayout(self._row(
+            self.tr("Videos per page in a playlist"), self.page_size))
+
         note = QLabel(self.tr("More settings, including the theme, are coming later."))
         note.setObjectName("muted")
         note.setWordWrap(True)
         layout.addWidget(note)
         layout.addStretch(1)
+
+    @staticmethod
+    def _select(box: Choice, value: int) -> None:
+        index = box.findData(value)
+        # A value saved by hand that isn't in the list is shown as the nearest.
+        if index < 0:
+            index = min(range(box.count()),
+                        key=lambda i: abs(box.itemData(i) - value))
+        box.setCurrentIndex(index)
+
+    def _row(self, text: str, box: Choice) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        row.addWidget(QLabel(text))
+        row.addWidget(box)
+        row.addStretch(1)
+        return row
+
+    def _on_gap(self) -> None:
+        self._settings.gap_seconds = self.gap.currentData()
+        self._update_gap_warning()
+
+    def _update_gap_warning(self) -> None:
+        self.gap_warning.setVisible(self.gap.currentData() < 30)
+
+    def _on_page_size(self) -> None:
+        self._settings.playlist_page_size = self.page_size.currentData()
 
     def _on_auto_retry(self, enabled: bool) -> None:
         self._settings.auto_retry = enabled

@@ -23,6 +23,7 @@ from app.core.models import (
     DownloadRecord,
     DownloadRequest,
     PendingDownload,
+    PlaylistItem,
     Progress,
     RecordState,
 )
@@ -233,7 +234,11 @@ class DownloadManager:
         last = self._last_end.get(self._site(record))
         if last is None:
             return 0
-        return max(0, math.ceil(GAP_SECONDS - (self._clock() - last)))
+        return max(0, math.ceil(self.gap_seconds - (self._clock() - last)))
+
+    @property
+    def gap_seconds(self) -> int:
+        return getattr(self._settings, "gap_seconds", GAP_SECONDS)
 
     def active_holds(self) -> list[Hold]:
         """Why waiting downloads can't start. Worked out from the error rows, so
@@ -344,6 +349,56 @@ class DownloadManager:
         """"base (1)", or the first number that no file or waiting download uses."""
         return numbered_name(base, lambda name: name_in_use(folder, name)
                              or self.name_taken(folder, name, exclude_id))
+
+    def add_playlist(self, items: list[PlaylistItem]) -> tuple[int, int]:
+        """Add the videos of a playlist to the queue, in order. Nothing is
+        requested from any website. A video that is already waiting or running
+        (same link, type and folder) is skipped. Returns (added, skipped)."""
+        created = []
+        # Saved last video first, so that the first one is the newest entry:
+        # the list shows newest first, also after reopening.
+        for item in reversed(items):
+            if self.find_duplicate(item.url, item.mode, item.max_quality,
+                                   item.folder) is not None or any(
+                    r.request.url == item.url and r.request.mode is item.mode
+                    and self._same_folder(r.request.folder, item.folder)
+                    for r in created):
+                continue
+            request = DownloadRequest(
+                item.url, item.folder, item.name, connection=item.connection,
+                mode=item.mode, max_quality=item.max_quality,
+                audio_mp3=item.audio_mp3)
+            record = DownloadRecord(
+                item.source_id, item.title, request, created=self._clock(),
+                playlist_id=item.playlist_id, playlist_title=item.playlist_title,
+                playlist_pos=item.position, playlist_total=item.total)
+            self._save(record)  # gives it an id
+            session = self._new_session(record)
+            session.restore(PendingDownload(record.source_id, record.title, request))
+            record.request = session.request  # with the source's options
+            created.append(record)
+        created.reverse()
+        self.records[0:0] = created   # the first video on top
+        for record in created:
+            self._enqueue(record)
+        return len(created), len(items) - len(created)
+
+    def video_status(self, url: str, folder: Path) -> str | None:
+        """What the list knows about a video link: "list" if it is waiting or
+        running in this folder, "done" if it was downloaded before."""
+        found = None
+        for record in self.records:
+            if record.request.url.strip() != url.strip():
+                continue
+            if record.is_unfinished and self._same_folder(record.request.folder, folder):
+                return "list"
+            if not record.is_unfinished:
+                found = "done"
+        return found
+
+    def playlist_seen(self, playlist_id: str) -> bool:
+        """Has a video of this playlist been added before?"""
+        return any(r.playlist_id == playlist_id for r in self.records)
 
     @property
     def can_add(self) -> bool:

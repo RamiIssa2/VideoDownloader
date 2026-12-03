@@ -20,6 +20,7 @@ _TEMPLATE = """
 QWidget {{ background: {window}; color: {text}; font-size: 10pt; }}
 QLabel, QToolButton {{ background: transparent; }}
 QLabel#pageTitle {{ font-size: 18pt; font-weight: 600; }}
+QLabel#sectionTitle {{ font-size: 12pt; font-weight: 600; margin-top: 10px; }}
 QLabel#videoTitle {{ font-weight: 600; }}
 QLabel#muted {{ color: {muted}; }}
 QLabel#warning {{ color: {warning}; }}
@@ -70,6 +71,7 @@ QFrame#filterPanel QLabel, QFrame#filterPanel QCheckBox {{ background: transpare
 QFrame#filterPanel QCheckBox {{ margin-left: 14px; }}
 QFrame#filterPanel QCheckBox:hover {{ color: {accent_hover}; }}
 QFrame#filterPanel QCheckBox#filterKeep {{ margin-left: 0; }}
+QScrollArea#playlistList {{ border: 1px solid {border}; border-radius: 8px; }}
 QPushButton#quiet {{ background: transparent; color: {muted}; }}
 QPushButton#quiet:hover {{ color: {text}; }}
 QTableWidget {{ background: {window}; border: none;

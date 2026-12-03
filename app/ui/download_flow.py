@@ -25,18 +25,21 @@ from PySide6.QtWidgets import (
 from app.core.filenames import sanitize_filename
 from app.core.formatting import describe_video
 from app.core.messages import error_text
-from app.core.models import DownloadMode
+from app.core.models import DownloadMode, PlaylistInfo
 from app.core.naming import name_in_use, numbered_name
 from app.core.session import DownloadSession, OutcomeKind, State
 from app.infra.settings import Settings
 from app.sites.base import Source
+from app.engine.errors import ErrorKind
 from app.sites.registry import get_source, source_for
+from app.sites.youtube.rules import LinkKind, link_kind, unsupported_list
 from app.ui.job_runner import JobRunner
 from app.ui.widgets.advanced_settings import AdvancedSettings
 from app.ui.widgets.common import plain_label
 from app.ui.widgets.destination import DestinationForm
 from app.ui.widgets.format_options import FormatOptions
 from app.ui.widgets.link_bar import LinkBar
+from app.ui.widgets.playlist_panel import PlaylistPanel
 from app.ui.widgets.progress_panel import ProgressPanel
 from app.ui.widgets.short_warning import ShortWarning
 
@@ -44,6 +47,7 @@ from app.ui.widgets.short_warning import ShortWarning
 class Stage(Enum):
     LINK = 1          # link and Get details only
     OPTIONS = 2       # details shown; choose where and how to save
+    PLAYLIST = 3      # the link was a playlist; choose its videos
 
 
 @dataclass(frozen=True)
@@ -63,6 +67,7 @@ class DownloadFlowPage(QWidget):
     switch_requested = Signal(str, str)   # source id, link
     tip_requested = Signal(str)           # source id
     download_requested = Signal(object)   # a StartRequest
+    playlist_requested = Signal(object)   # a list of PlaylistItem
 
     link_placeholder = "Paste a video link"
 
@@ -81,6 +86,11 @@ class DownloadFlowPage(QWidget):
         # Set by the window: does a download in the list already use this name?
         self.name_in_list: Callable[[Path, str], bool] = lambda folder, name: False
         self._choice: tuple | None = None  # folder, name, type, quality
+        # Set by the window: what the Downloads list knows about a video link
+        # in a folder ("list", "done" or None), and about a playlist.
+        self.video_status: Callable[[str, Path], str | None] = lambda url, folder: None
+        self.playlist_seen: Callable[[str], bool] = lambda playlist_id: False
+        self._playlist: PlaylistInfo | None = None
 
         self._runner = JobRunner(self)
         self._runner.finished.connect(self._on_finished)
@@ -122,6 +132,10 @@ class DownloadFlowPage(QWidget):
         actions.addWidget(self.download_button)
         actions.addStretch(1)
 
+        self.playlist_panel = PlaylistPanel(self._settings)
+        self.playlist_panel.setVisible(False)
+        self.playlist_panel.add_requested.connect(self.playlist_requested.emit)
+
         self.progress = ProgressPanel()
         self.status = plain_label()
         # A short error; the rest is behind "See more".
@@ -144,6 +158,8 @@ class DownloadFlowPage(QWidget):
 
     @property
     def stage(self) -> Stage:
+        if self._playlist is not None:
+            return Stage.PLAYLIST
         if self._session.state in (State.READY, State.CHECKING):
             return Stage.OPTIONS
         return Stage.LINK
@@ -163,6 +179,7 @@ class DownloadFlowPage(QWidget):
             not working and bool(self.link_bar.link.text().strip()))
         self.link_bar.cancel_fetch.setVisible(working)
 
+        self.playlist_panel.setVisible(stage is Stage.PLAYLIST)
         self.video_info.setVisible(stage is Stage.OPTIONS)
         self.format_options.setVisible(stage is Stage.OPTIONS)
         self.format_options.set_choosable(not working)
@@ -180,6 +197,8 @@ class DownloadFlowPage(QWidget):
         self.status.setText(text)
 
     def _back_to_link_stage(self) -> None:
+        self._playlist = None
+        self.playlist_panel.reset()
         self._session.invalidate()
         self.video_title.setText("")
         self.video_details.setText("")
@@ -202,14 +221,14 @@ class DownloadFlowPage(QWidget):
 
     def _on_link_changed(self) -> None:
         self._declined_link = None
-        if self._session.state is State.READY:
+        if self._session.state is State.READY or self._playlist is not None:
             self._back_to_link_stage()
         self._show_status("")
         self._update_view()
 
     def _on_connection_changed(self) -> None:
         self._set_notice("")
-        if self._session.state is State.READY:
+        if self._session.state is State.READY or self._playlist is not None:
             # Media addresses can depend on the connection used to read them.
             self._back_to_link_stage()
             self._show_status(
@@ -222,12 +241,35 @@ class DownloadFlowPage(QWidget):
             return
         if self._redirect_wrong_source(link):
             return
+        playlist = self._ask_about_playlist(link)
+        if playlist is None:
+            return
         self._back_to_link_stage()
-        job = self._session.begin_fetch(link, self.advanced.mode())
+        job = self._session.begin_fetch(link, self.advanced.mode(), playlist)
         self._show_status(self.tr("Getting details..."))
         self.progress.set_busy()
         self._update_view()
         self._runner.start(job)
+
+    def _ask_about_playlist(self, link: str) -> bool | None:
+        """For a YouTube link that also names a playlist: True to read the
+        playlist, False for the video only, None if nothing should be requested.
+        Decided from the address alone."""
+        if self.source.id != "youtube":
+            return False
+        kind, list_id = link_kind(link)
+        reason = unsupported_list(list_id)
+        if kind is LinkKind.LIST and reason:
+            self._show_status(reason)
+            return None
+        if kind is LinkKind.BOTH and reason:
+            self._set_notice(self.tr(
+                "The link also names a list that can't be used; only the video "
+                "is read."))
+            return False
+        if kind is LinkKind.BOTH:
+            return self._ask_video_or_playlist()
+        return False
 
     def _redirect_wrong_source(self, link: str) -> bool:
         """True if the link belongs to another source. Nothing is requested."""
@@ -287,7 +329,7 @@ class DownloadFlowPage(QWidget):
         self.download_requested.emit(request)
 
     def accepted(self) -> None:
-        """The Downloads list took the download."""
+        """The Downloads list took the download (or the playlist's videos)."""
         self._session = self._new_session()
         self._back_to_link_stage()
         self.link_bar.link.clear()
@@ -350,7 +392,11 @@ class DownloadFlowPage(QWidget):
                 self.tr("Change the file name, then click Download."))
 
     def _show_fetch_report(self, report) -> None:
-        if self._session.state is State.READY:
+        error = report.outcome.error
+        if (not report.cancelled and error is not None
+                and error.kind is ErrorKind.PLAYLIST and error.playlist is not None):
+            self._show_playlist(error.playlist)
+        elif self._session.state is State.READY:
             info = self._session.info
             self.video_title.setText(info.title)
             self.video_details.setText(describe_video(info))
@@ -361,6 +407,16 @@ class DownloadFlowPage(QWidget):
             self._show_status(self.tr("Cancelled."))
         elif report.outcome.error is not None:
             self._show_error(report.outcome.error)
+
+    def _show_playlist(self, info: PlaylistInfo) -> None:
+        if not info.entries:
+            self._show_status(self.tr("This playlist has no videos."))
+            return
+        self._playlist = info
+        self.playlist_panel.show_playlist(
+            info, self.source.id, self.advanced.mode(),
+            self.video_status, self.playlist_seen)
+        self._show_status("")
 
     def _show_error(self, error) -> None:
         # The connection box is locked while work runs, so this is the one used.
@@ -375,6 +431,24 @@ class DownloadFlowPage(QWidget):
         yes, no = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
         return QMessageBox.question(
             self, title, text, yes | no, yes if default_yes else no) == yes
+
+    def _ask_video_or_playlist(self) -> bool | None:
+        """True: read the playlist. False: the video only. None: closed."""
+        box = QMessageBox(self)
+        box.setWindowTitle(self.tr("Video or playlist"))
+        box.setText(self.tr(
+            "This link is a video that is part of a playlist. What do you want?"))
+        video = box.addButton(self.tr("This video only"),
+                              QMessageBox.ButtonRole.AcceptRole)
+        playlist = box.addButton(self.tr("Show the playlist"),
+                                 QMessageBox.ButtonRole.ActionRole)
+        box.addButton(self.tr("Close"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(video)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked == video:
+            return False
+        return True if clicked == playlist else None
 
     def _ask_switch(self, target: Source) -> bool:
         return self._ask_yes_no(
