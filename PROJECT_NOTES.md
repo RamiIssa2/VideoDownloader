@@ -168,7 +168,8 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - [x] Milestone 5C (search and filters): tests 1-10 pass on my PC (270 tests); committed and pushed (2026-12-03)
 - fixes5e (any same-named audio file triggers the name clash): REJECTED by me, never applied. Only the same final file name (same extension) should trigger a clash; solve it by controlling the audio format (MP3), see "Audio format plan".
 - [x] fixes5f ("Start now" for downloads waiting out the 30 s gap): tested on my PC (273 tests pass); committed and pushed (2026-12-03)
-- [ ] Audio as MP3 (`audio_mp3.zip`): built (278 tests in Claude's environment); not yet tested on my PC
+- [x] Audio as MP3 (`audio_mp3.zip`): tests 1-8 pass on my PC (278 tests); committed and pushed (2026-12-03)
+- [ ] Dropdown looks (`looks1.zip`): built; not yet tested on my PC
 
 Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
@@ -183,8 +184,8 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Apply `audio_mp3.zip`, run the tests (expect 278) and the audio checks given in the chat; commit and push.
-2. Milestone 6 (playlists), then 6F (output formats).
+1. Apply `looks1.zip` (dropdown looks), check it as described in the chat; commit and push.
+2. Milestone 6 (playlists): Claude proposes the design for approval first. Then 6F (output formats).
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
 
@@ -420,6 +421,14 @@ Not checked in Claude's environment (no real Qt): the look and position of the p
 - Lossy: MP3 is a conversion; the size shown for such a site is the video file that is downloaded.
 - Plan: this setting becomes the default of the per-download audio choice in 6F.
 
+### Numbering suggestion note (2026-12-03)
+The suggested "name (1)" skips a number when a file with that name exists in ANY format (e.g. "name (1).ogg" makes the suggestion "name (2)" for an mp3). The name-clash question itself only counts the same name and extension. Kept as it is for now; to be decided if it bothers me.
+
+### Dropdown looks (2026-12-03, built in looks1.zip)
+- Choice lists (the ones with one choice): the list and its items share one background; only the item under the mouse (or chosen with the keyboard) is highlighted.
+- Filters panel: every item shares the panel's background; the choices under each heading (Website, Status...) are indented a little so the headings stand out; "Keep unfinished downloads visible" is not indented.
+- Not checked in Claude's environment (no real Qt): how it really looks.
+
 ### Output formats, milestone 6F (approved 2026-12-03, after playlists)
 Video: Original / mp4 / mkv. Audio: Original / mp3 / m4a / opus. Default Original; a short note says where a conversion loses quality. mp4 from YouTube is mostly a repackaging (no quality loss), but best-quality YouTube streams are VP9/AV1 and some old players dislike them (the alternative is H.264, best up to 1080p).
 
@@ -530,6 +539,7 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-12-01 | Approved the (i) Details button right after the name, and cutting long names while keeping a final number |
 | 2026-12-02 | Milestone 5B built; tests 1-11 passed |
 | 2026-12-03 | Approved the 5C design; 5C built and pushed |
+| 2026-12-03 | Audio MP3 tested and pushed; dropdown looks built (looks1.zip) |
 | 2026-12-03 | Start now built and pushed; audio MP3 setting built (audio_mp3.zip) |
 | 2026-12-02 | Total size from the video's details is kept fixed while downloading (5d); 5B committed and pushed |
 | 2026-12-02 | Warnings float over the page (messages fade, hold cards stay); long names are cut without keeping "(1)"; waiting downloads read details first |

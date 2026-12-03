@@ -42,8 +42,14 @@ QComboBox::drop-down {{ subcontrol-origin: border; subcontrol-position: center r
 QComboBox::down-arrow {{ image: url("{assets}/arrow_down.png");
     width: 12px; height: 8px; }}
 QComboBox::down-arrow:disabled {{ image: url("{assets}/arrow_down_disabled.png"); }}
-QComboBox QAbstractItemView {{ background: {field};
-    selection-background-color: {accent}; }}
+QComboBoxPrivateContainer {{ background: {field}; border: 1px solid {border};
+    border-radius: 6px; }}
+QComboBox QAbstractItemView {{ background: {field}; border: none; outline: 0;
+    padding: 4px; selection-background-color: {button}; selection-color: {text}; }}
+QComboBox QAbstractItemView::item {{ background: transparent; min-height: 24px;
+    padding: 2px 8px; border-radius: 4px; }}
+QComboBox QAbstractItemView::item:hover,
+QComboBox QAbstractItemView::item:selected {{ background: {button}; }}
 QPushButton {{ background: {button}; border: 1px solid {border};
     border-radius: 6px; padding: 7px 16px; }}
 QPushButton:hover {{ border-color: {accent}; }}
@@ -60,6 +66,10 @@ QProgressBar {{ background: {field}; border: none; border-radius: 5px;
 QProgressBar::chunk {{ background: {accent}; border-radius: 5px; }}
 QFrame#filterPanel {{ background: {field}; border: 1px solid {border};
     border-radius: 8px; }}
+QFrame#filterPanel QLabel, QFrame#filterPanel QCheckBox {{ background: transparent; }}
+QFrame#filterPanel QCheckBox {{ margin-left: 14px; }}
+QFrame#filterPanel QCheckBox:hover {{ color: {accent_hover}; }}
+QFrame#filterPanel QCheckBox#filterKeep {{ margin-left: 0; }}
 QPushButton#quiet {{ background: transparent; color: {muted}; }}
 QPushButton#quiet:hover {{ color: {text}; }}
 QTableWidget {{ background: {window}; border: none;

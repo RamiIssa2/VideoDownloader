@@ -62,6 +62,7 @@ class _FilterPanel(QFrame):
                     lambda on, v=value, c=chosen: self._toggle(c, v, on))
                 self._layout.addWidget(box)
         keep = QCheckBox(self.tr("Keep unfinished downloads visible"))
+        keep.setObjectName("filterKeep")  # not indented: it is not a choice
         keep.setChecked(flt.keep_unfinished)
         keep.setToolTip(self.tr(
             "Running, waiting, paused, on-hold and failed downloads stay in "
