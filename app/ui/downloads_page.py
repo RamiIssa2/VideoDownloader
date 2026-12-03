@@ -49,6 +49,7 @@ _STEPS = 1000
 _ICON_NAMES = {
     Action.CANCEL: "cancel", Action.DELETE: "delete", Action.PAUSE: "pause",
     Action.RESUME: "resume", Action.RETRY: "retry", Action.FOLDER: "folder",
+    Action.START: "resume",
 }
 
 
@@ -474,6 +475,8 @@ class DownloadsPage(QWidget):
             return
         if action is Action.PAUSE:
             self._controller.pause(record_id)
+        elif action is Action.START:
+            self._controller.start_now(record_id)
         elif action is Action.RESUME:
             self._controller.resume(record_id)
         elif action is Action.FOLDER:

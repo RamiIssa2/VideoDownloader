@@ -319,3 +319,34 @@ def test_a_waiting_download_reads_its_details_before_it_starts(world):
     job = next_job(world)
     assert go(world, job, "ok").record.request.name == "two"
     assert any("--load-info-json" in " ".join(map(str, c)) for c in world.site.commands)
+
+
+def test_a_download_waiting_out_the_gap_can_start_now(world):
+    go(world, world.add("ok", name="one", url=URL), "ok")
+    assert world.add("ok", name="same", url=URL, later=False) is QUEUED
+    record = world.manager.get(world.manager.queue[0])
+    assert row(world, record).second is Action.START
+    assert "skips the rest" in row(world, record).second_hint
+    job = world.manager.start_now(record.id, nothing, nothing)
+    assert callable(job) and not world.manager.queue
+    assert world.manager.active_id == record.id
+
+
+def test_start_now_is_offered_only_for_the_gap(world):
+    first = world.add("stop", name="one", url=URL)
+    assert world.add("ok", name="behind", url=URL, later=False) is QUEUED
+    behind = world.manager.get(world.manager.queue[0])
+    # Another download is running: only one runs at a time.
+    assert row(world, behind).second is Action.PAUSE
+    assert world.manager.start_now(behind.id, nothing, nothing) is None
+    go(world, first, "ok")
+    assert row(world, behind).second is Action.START  # now only the gap is left
+
+
+def test_start_now_is_not_offered_while_the_queue_is_held(world):
+    go(world, world.add("ok", name="one", url=URL), "ok")
+    world.add("ok", name="same", url=URL, later=False)
+    record = world.manager.get(world.manager.queue[0])
+    world.manager.pause_queue()
+    assert row(world, record).second is Action.PAUSE
+    assert not world.manager.can_start_now(record.id)

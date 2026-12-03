@@ -165,7 +165,9 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - [x] Details window warning fixed: 231 tests, the script and check D pass on my PC; other pages look right; committed and pushed
 - [x] Milestone 5B: tests 1-11 and 258 tests pass on my PC (2026-12-02)
 - [x] 5B fixes (fixes5b, 5c, 5d; see "5B fixes"): tested on my PC, 261 tests pass; committed and pushed (2026-12-02)
-- [ ] Milestone 5C (search and filters): built (270 tests in Claude's environment); not yet tested on my PC
+- [x] Milestone 5C (search and filters): tests 1-10 pass on my PC (270 tests); committed and pushed (2026-12-03)
+- fixes5e (any same-named audio file triggers the name clash): REJECTED by me, never applied. Only the same final file name (same extension) should trigger a clash; solve it by controlling the audio format (MP3), see "Audio format plan".
+- [ ] fixes5f ("Start now" for downloads waiting out the 30 s gap): built (273 tests in Claude's environment); not yet tested on my PC
 
 Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
@@ -180,8 +182,9 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Apply `milestone5c.zip`, run the tests (expect 270) and the 5C tests given in the chat.
-2. If they pass: commit and push. Then Milestone 6 (playlists).
+1. Apply `fixes5f.zip` (Start now), run the tests (expect 273) and the check given in the chat; commit and push.
+2. Answer the questions about the audio format plan (see "Audio format plan"); then Claude builds it.
+3. Milestone 6 (playlists), then 6F (output formats, see below).
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
 
@@ -402,6 +405,17 @@ My concern: it isn't clear that clicking the name opens Details. My idea: a guid
 7. Ctrl+F focuses the search box; Esc clears it.
 Code: `app/core/filters.py` (rules, no UI), `app/ui/widgets/filter_bar.py` (search row and panel), `app/ui/downloads_page.py` (rows are hidden, not rebuilt). The floating warnings now sit below the search row.
 Not checked in Claude's environment (no real Qt): the look and position of the panel, Ctrl+F, Esc, the real hiding of rows.
+
+### 5C testing notes (2026-12-03)
+- Test 8 (warning row): a failed row is hidden by a search when the box is off only if no waiting download is affected; once downloads wait on it, it stays (as designed).
+- Audio only from Wikimedia: the site has no audio-only stream, so yt-dlp downloads the whole video file and extracts the audio, which is why the size shown is large and the final file small. Not a size bug. YouTube has real audio-only streams (opus), so it never happens there.
+- Audio only, same name again: the name check could not always work out the audio file's extension, so an existing audio file was missed and the download was numbered "(1)" afterwards. My decision: only the same final file name (same extension) is a clash; make the extension predictable by choosing the audio format (MP3) instead of widening the check.
+- The quality list offers every quality the site has (e.g. 4K); only the preselected default is "best up to 1080p".
+
+### Audio format plan (approved in principle 2026-12-03; details being settled)
+- A. When a site has no audio-only stream (Wikimedia): download the smallest file that has audio, and say so in a short warning with "See more". Audio is extracted to MP3 with ffmpeg right away. A setting chooses MP3 or the original audio format.
+- B. Output formats, as a new small milestone 6F after playlists: video Original / mp4 / mkv; audio Original / mp3 / m4a / opus. The default stays Original; a short note says where a conversion loses quality.
+- C. "Start now" for a download that only waits out the 30 s gap (built in fixes5f): replaces Pause on that row; hidden while another download runs, while a hold applies, or while the queue is paused.
 
 ## Source and page design (approved)
 Since 5A, source pages only cover the link and options stages (plus the file-name check); downloading, pausing and results happen on the Downloads page.

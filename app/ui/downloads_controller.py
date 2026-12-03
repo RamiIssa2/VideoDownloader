@@ -61,6 +61,10 @@ class DownloadsController(QObject):
         self.message.emit("")
         return self._run(self.manager.resume(record_id, *self._callbacks()))
 
+    def start_now(self, record_id: int) -> bool:
+        self.message.emit("")
+        return self._run(self.manager.start_now(record_id, *self._callbacks()))
+
     def retry_now(self, record_id: int) -> bool:
         return self._run(self.manager.retry_now(record_id, *self._callbacks()))
 

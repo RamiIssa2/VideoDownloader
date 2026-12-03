@@ -20,6 +20,7 @@ class Action(Enum):
     PAUSE = "Pause"
     RESUME = "Resume"
     RETRY = "Retry"
+    START = "Start now"
     FOLDER = "Show in folder"
 
 
@@ -140,6 +141,10 @@ def build_row(
         else:
             status = "Waiting"
         paused_bar = Bar.PAUSED if record.downloaded is not None else Bar.NONE
+        if manager.can_start_now(record.id):
+            return Row(second=Action.START, second_enabled=True,
+                       second_hint=" (skips the rest of the wait)",
+                       status=status, bar=paused_bar, **common)
         return Row(second=Action.PAUSE, second_enabled=True, second_hint="",
                    status=status, bar=paused_bar, **common)
     if manager.retry_waiting(record.id):

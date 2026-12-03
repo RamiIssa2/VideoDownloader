@@ -450,6 +450,21 @@ class DownloadManager:
         self._started(self.get(record_id))
         return job
 
+    def can_start_now(self, record_id: int) -> bool:
+        """Is this download only waiting out the website's gap? Then it may
+        start before the gap is over (the person asked for it)."""
+        record = self.get(record_id)
+        return (record is not None and record_id in self.queue
+                and self.active_id is None and not self.queue_paused
+                and self.hold_for(record) is None and self.gap_left(record) > 0)
+
+    def start_now(self, record_id: int, on_progress, on_status) -> Job | None:
+        if not self.can_start_now(record_id):
+            return None
+        self._unqueue(record_id)
+        self.stop_retry()
+        return self._resume(record_id, on_progress, on_status)
+
     def pause(self, record_id: int) -> None:
         if record_id in self.queue:  # takes it out of the queue: Paused
             self._unqueue(record_id)
