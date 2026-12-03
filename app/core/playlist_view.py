@@ -88,6 +88,7 @@ class PlaylistChoice:
             selectable = (entry.unavailable is None and repeat is None
                           and marker is not Marker.IN_LIST)
             rows.append(PlaylistRow(entry, repeat, marker, selectable))
+        before = {r.entry.position: r.marker for r in self._rows}
         self._rows = rows
         usable = {r.entry.position for r in rows if r.selectable}
         if reset_ticks:
@@ -95,6 +96,12 @@ class PlaylistChoice:
                             if r.selectable and r.marker in (None, Marker.NEW)}
         else:
             self._ticked &= usable
+            # A video that is now marked as downloaded or found is unticked,
+            # like when the list is first shown. Others keep their tick.
+            for row in rows:
+                if (row.marker in (Marker.DOWNLOADED, Marker.FILE)
+                        and before.get(row.entry.position) != row.marker):
+                    self._ticked.discard(row.entry.position)
 
     @property
     def rows(self) -> list[PlaylistRow]:
@@ -174,14 +181,17 @@ class PlaylistChoice:
         """What the name box shows: the video's own title unless changed."""
         return self._names.get(position, self._entry(position).title)
 
+    def number_text(self, position: int) -> str:
+        """The number put before the name when numbering is on, e.g. "03"."""
+        return f"{position:0{max(2, len(str(len(self._rows))))}d}"
+
     def file_name(self, position: int, numbered: bool) -> str:
         entry = self._entry(position)
         base = sanitize_filename(self.name_text(position)) or sanitize_filename(
             entry.video_id) or f"video {position}"
         if not numbered:
             return base
-        width = max(2, len(str(len(self._rows))))
-        return f"{position:0{width}d} - {base}"
+        return f"{self.number_text(position)} - {base}"
 
     def _entry(self, position: int) -> PlaylistEntry:
         return self._rows[position - 1].entry

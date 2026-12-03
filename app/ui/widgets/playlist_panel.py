@@ -4,7 +4,7 @@
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QFileDialog,
@@ -83,11 +83,20 @@ class _RowWidget(QWidget):
             lambda: self.renamed.emit(self._position, self.name.text()))
         name_row = QHBoxLayout()
         name_row.setContentsMargins(70, 0, 0, 0)
-        name_row.addWidget(self.name)
+        name_row.setSpacing(6)
+        # Shown only when the list is numbered ("03 -").
+        self.prefix = plain_label("muted")
+        self.prefix.setVisible(False)
+        name_row.addWidget(self.prefix)
+        name_row.addWidget(self.name, 1)
         self._name_row = QWidget()
         self._name_row.setLayout(name_row)
         outer.addWidget(self._name_row)
         self._name_row.setVisible(ticked and row.selectable)
+
+    def set_prefix(self, text: str) -> None:
+        self.prefix.setText(text)
+        self.prefix.setVisible(bool(text))
 
     def _on_toggled(self, on: bool) -> None:
         self._name_row.setVisible(on)
@@ -101,6 +110,7 @@ class PlaylistPanel(QWidget):
         super().__init__()
         self._settings = settings
         self._choice: PlaylistChoice | None = None
+        self._row_widgets: list[_RowWidget] = []
         self._source_id = ""
         self._connection = ConnectionMode.SYSTEM_PROXY
         layout = QVBoxLayout(self)
@@ -167,7 +177,7 @@ class PlaylistPanel(QWidget):
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._rows = QWidget()
         self._rows_layout = QVBoxLayout(self._rows)
-        self._rows_layout.setContentsMargins(0, 0, 0, 0)
+        self._rows_layout.setContentsMargins(0, 0, 8, 0)
         self._rows_layout.setSpacing(0)
         self.scroll.setWidget(self._rows)
         layout.addWidget(self.scroll)
@@ -197,6 +207,13 @@ class PlaylistPanel(QWidget):
 
         self.browse.clicked.connect(lambda _checked=False: self._browse())
         self.subfolder.editingFinished.connect(self._folder_changed)
+        # Also while typing (after a short pause), so the markers never lag.
+        self._folder_timer = QTimer(self)
+        self._folder_timer.setSingleShot(True)
+        self._folder_timer.setInterval(350)
+        self._folder_timer.timeout.connect(self._folder_changed)
+        self.subfolder.textChanged.connect(lambda _t: self._folder_timer.start())
+        self.names.currentIndexChanged.connect(lambda _i: self._update_prefixes())
         self.type.currentIndexChanged.connect(self._type_changed)
         self.select_all.clicked.connect(lambda _c=False: self._select("all"))
         self.select_none.clicked.connect(lambda _c=False: self._select("none"))
@@ -261,8 +278,12 @@ class PlaylistPanel(QWidget):
             self._folder_changed()
 
     def _folder_changed(self) -> None:
+        self._folder_timer.stop()
         if self._choice is None:
             return
+        name = sanitize_filename(self.subfolder.text()) or "Playlist"
+        if self._choice.folder == Path(self.folder.text()) / name:
+            return  # nothing changed; keep the scroll position
         self._choice.set_folder(self._playlist_folder())
         self._render()
 
@@ -294,7 +315,16 @@ class PlaylistPanel(QWidget):
 
     # ----- drawing -----
 
+    def _update_prefixes(self) -> None:
+        choice = self._choice
+        numbered = bool(self.names.currentData())
+        for widget in self._row_widgets:
+            widget.set_prefix(
+                f"{choice.number_text(widget.position)} -"
+                if numbered and choice is not None else "")
+
     def _clear_rows(self) -> None:
+        self._row_widgets = []
         while self._rows_layout.count():
             item = self._rows_layout.takeAt(0)
             if item.widget() is not None:
@@ -311,8 +341,11 @@ class PlaylistPanel(QWidget):
                                 choice.name_text(position))
             widget.ticked.connect(self._on_ticked)
             widget.renamed.connect(self._on_renamed)
+            widget.position = position
+            self._row_widgets.append(widget)
             self._rows_layout.addWidget(widget)
         self._rows_layout.addStretch(1)
+        self._update_prefixes()
         self.scroll.verticalScrollBar().setValue(0)
         folder = choice.folder
         self.folder_note.setText(

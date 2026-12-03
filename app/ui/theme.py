@@ -14,6 +14,7 @@ DARK = {
     "border": "#3f4147", "text": "#e3e5e8", "muted": "#9a9da3",
     "accent": "#3b82f6", "accent_hover": "#5a97f7", "button": "#35373c",
     "warning": "#f0b35a", "paused": "#6e727a", "hover": "#41444b",
+    "scroll": "#52555c", "scroll_hover": "#767a83",
 }
 
 _TEMPLATE = """
@@ -71,6 +72,14 @@ QFrame#filterPanel QLabel, QFrame#filterPanel QCheckBox {{ background: transpare
 QFrame#filterPanel QCheckBox {{ margin-left: 14px; }}
 QFrame#filterPanel QCheckBox:hover {{ color: {accent_hover}; }}
 QFrame#filterPanel QCheckBox#filterKeep {{ margin-left: 0; }}
+QScrollBar:vertical {{ background: transparent; width: 14px; margin: 2px; }}
+QScrollBar:horizontal {{ background: transparent; height: 14px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: {scroll}; border-radius: 4px; min-height: 30px; }}
+QScrollBar::handle:horizontal {{ background: {scroll}; border-radius: 4px; min-width: 30px; }}
+QScrollBar::handle:hover {{ background: {scroll_hover}; }}
+QScrollBar::handle:pressed {{ background: {accent}; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; border: none; background: none; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QScrollArea#playlistList {{ border: 1px solid {border}; border-radius: 8px; }}
 QPushButton#quiet {{ background: transparent; color: {muted}; }}
 QPushButton#quiet:hover {{ color: {text}; }}

@@ -171,7 +171,7 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - [x] Audio as MP3 (`audio_mp3.zip`): tests 1-8 pass on my PC (278 tests); committed and pushed (2026-12-03)
 - Dropdown looks, first try (`looks1.zip`): filter panel passed (committed); single-choice lists failed: no hover colour, darker strips at the top and bottom of the list
 - [x] Dropdown looks, second try (`looks2.zip`): tests 1-4 pass on my PC (278 tests); committed and pushed (2026-12-03)
-- [ ] Milestone 6 (playlists): design approved (2026-12-03). Step 1 built in `playlists1.zip` (301 tests), waiting for my tests. Steps 2 and 3 after.
+- [ ] Milestone 6 (playlists): design approved. Step 1 tested and pushed (`playlists1.zip`). Fixes in `playlists2.zip` (303 tests) waiting for my tests. Steps 2 and 3 after.
 
 Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
@@ -186,7 +186,7 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Test Milestone 6 step 1 (`playlists1.zip`; see "Milestone 6 step 1 tests"): local test playlist first, then my own tiny Unlisted YouTube playlist; commit and push.
+1. Test `playlists2.zip` (see "Milestone 6 step 1 tests" for the playlist setup); commit and push.
 2. Claude builds step 2 (collapsing playlist header rows) and step 3 ("Read exact qualities and size", per-video type/quality, on/off setting for the wait before reading details).
 3. Then 6F (output formats), 7 (log viewer, settings, updates, polish, guide and Help), 8 (packaging).
 
@@ -445,6 +445,21 @@ D2 (approved; continuing a playlist): an existing subfolder is reused ("Continui
 ### Milestone 6 step 1 tests (built 2026-12-03, `playlists1.zip`)
 Built: playlist list screen (paged, fixed height, ticks, names, numbering option, subfolder), video/playlist question, unsupported lists message, one queue item per video, gap setting and page size in Settings, Advanced, Playlist line in Details, private/deleted/age-restricted/members-only as per-video errors, `scripts/flaky_server.py --playlist`.
 Not verified by Claude (no real Qt or yt-dlp here): layout, fixed height, page buttons, real yt-dlp playlist output.
+
+Result (2026-12-03): pytest 301 pass; checks D1-D10 and E1-E2 pass on my PC; step 1 committed and pushed. My notes and answers (all agreed):
+1. Numbering shows as a grey prefix ("03 -") before each ticked video's name box, live when the option changes. List order in Downloads stays as built (video 1 on top, playlist order).
+2. Scroll bars: thin, rounded, visible handle (all scroll bars); space on the right of pages and of the playlist box.
+3. Dropdowns ignore the mouse wheel unless clicked (focus).
+4. Markers refresh while typing the playlist folder (short pause) and when the folder changes; newly marked videos are unticked.
+5. "Video without audio" gives Unsupported format on the local playlist test files because they are ordinary mp4 files with sound inside (the old DASH test had separate streams). Correct behaviour, not a bug: for that check use the DASH test (see "Local merge test").
+`playlists2.zip` tested (303 pass): checks 1, 2, 5 pass. Check 3 FAILED (dropdowns still changed: the wheel itself gave them focus); fixed in `playlists3.zip` (one file, `choice.py`: StrongFocus). Check 4: "Already in the list" shows, but videos marked "Downloaded before" stayed ticked; Claude asked for the exact steps. Not committed yet.
+
+Steps (PowerShell, project root; every command is shown alone so it can be copied):
+A. Make 7 small test videos: `New-Item -ItemType Directory -Force "$env:TEMP\vdplaylist"`, then `Push-Location "$env:TEMP\vdplaylist"`, then `$ffmpeg = (Resolve-Path C:\Dev\VideoDownloader\tools\ffmpeg.exe).Path`, then the loop `foreach ($n in 1..7) { & $ffmpeg -y -f lavfi -i "testsrc2=size=640x360:rate=25" -f lavfi -i "sine=frequency=$($n*100):sample_rate=44100" -t 6 -c:v libx264 -pix_fmt yuv420p -c:a aac "Test video $n.mp4" }`, then `Pop-Location`.
+B. Terminal 1 (leave open): `.\.venv\Scripts\python.exe scripts\flaky_server.py "$env:TEMP\vdplaylist" --rate 300 --playlist`
+C. Terminal 2: `.\.venv\Scripts\python.exe -m app.main`. Source "Video link", connection "Direct", link `http://127.0.0.1:8000/playlist.xml`, press the read button.
+D. Checks: list appears in a fixed-height box with 7 videos; tick/untick, Select all/none, counter; name box when ticked; numbering option; subfolder name; "Add N videos"; Downloads list order and wait; Details "Playlist" line; same playlist again = skipped message; Settings > Advanced dropdowns (page size 5 gives 2 pages: 5 + 2).
+E. Real YouTube (own Unlisted playlist of 3-5 short videos): a `watch?v=...&list=...` link shows the question; the playlist link shows the list; download two.
 
 ### Numbering suggestion note (2026-12-03)
 The suggested "name (1)" skips a number when a file with that name exists in ANY format (e.g. "name (1).ogg" makes the suggestion "name (2)" for an mp3). The name-clash question itself only counts the same name and extension. Kept as it is for now; to be decided if it bothers me.

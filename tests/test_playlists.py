@@ -319,3 +319,33 @@ def test_test_server_writes_a_playlist_of_the_media_files(tmp_path):
     assert module.write_playlist(tmp_path, 8000) == 2
     text = (tmp_path / "playlist.xml").read_text()
     assert "http://127.0.0.1:8000/a%20b.mp4" in text and "fail.txt" not in text
+
+
+def test_changing_the_folder_unticks_videos_that_are_now_marked(tmp_path):
+    from app.core.models import PlaylistEntry, PlaylistInfo
+    from app.core.playlist_view import Marker, PlaylistChoice
+    entries = tuple(PlaylistEntry(i, f"id{i}", f"T{i}", f"http://x/{i}", None, None)
+                    for i in (1, 2, 3))
+    info = PlaylistInfo("pl", "List", entries, False)
+    marked = {tmp_path / "old": {1: Marker.DOWNLOADED, 2: Marker.IN_LIST}}
+
+    def find(entry, folder):
+        return marked.get(folder, {}).get(entry.position)
+
+    choice = PlaylistChoice(info, tmp_path / "new", find)
+    assert choice.selected_count == 3
+    choice.set_folder(tmp_path / "old")
+    # 1 is now "Downloaded before" (unticked), 2 is in the list (can't be
+    # ticked), 3 keeps its tick.
+    assert [choice.is_ticked(i) for i in (1, 2, 3)] == [False, False, True]
+
+
+def test_numbers_have_the_same_width_as_the_file_names(tmp_path):
+    from app.core.models import PlaylistEntry, PlaylistInfo
+    from app.core.playlist_view import PlaylistChoice
+    entries = tuple(PlaylistEntry(i, f"id{i}", f"T{i}", f"http://x/{i}", None, None)
+                    for i in range(1, 121))
+    choice = PlaylistChoice(PlaylistInfo("p", "L", entries, False), tmp_path,
+                            lambda e, f: None)
+    assert choice.number_text(7) == "007"
+    assert choice.file_name(7, True) == "007 - T7"

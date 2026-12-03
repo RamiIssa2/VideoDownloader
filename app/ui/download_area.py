@@ -70,6 +70,8 @@ class DownloadArea(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        # Space on the right, so nothing touches the scroll bar.
+        self._stack.setContentsMargins(0, 0, 14, 0)
         scroll.setWidget(self._stack)
         layout.addWidget(scroll, 1)
 
