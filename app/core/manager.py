@@ -116,6 +116,7 @@ class DownloadManager:
         self._history = history
         self._settings = settings
         self._clock = clock
+        self.seen_playlists = None   # set by the app: remembers playlists read
         self._sessions: dict[int, DownloadSession] = {}  # unfinished only
         self._saved_at = 0.0
         self._temporary_id = 0
@@ -397,15 +398,21 @@ class DownloadManager:
                 if here:
                     return "list"
                 continue
-            if not here:
-                found = found or "elsewhere"
-            elif record.file_path is not None and Path(record.file_path).exists():
+            if record.file_path is None or not Path(record.file_path).exists():
+                continue                       # the file is gone: it counts for nothing
+            if here:
                 found = "done"
+            else:
+                found = found or "elsewhere"
         return found
 
-    def playlist_seen(self, playlist_id: str) -> bool:
-        """Has a video of this playlist been added before?"""
-        return any(r.playlist_id == playlist_id for r in self.records)
+    def note_playlist(self, info) -> set[str] | None:
+        """A playlist was just read. Returns the video ids it had when it was
+        last read (None the first time), and remembers the current ones."""
+        if self.seen_playlists is None:
+            return None
+        return self.seen_playlists.update(
+            info.playlist_id, [e.video_id for e in info.entries if e.video_id])
 
     @property
     def can_add(self) -> bool:

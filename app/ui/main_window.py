@@ -60,7 +60,7 @@ class MainWindow(QMainWindow):
         for page in self.new_download.pages.values():
             page.name_in_list = self.controller.manager.name_taken
             page.video_status = self.controller.manager.video_status
-            page.playlist_seen = self.controller.manager.playlist_seen
+            page.playlist_seen = self.controller.manager.note_playlist
 
         self._add_page(self.tr("Downloads"), self.section, self._top,
                        self.show_downloads)

@@ -10,6 +10,7 @@ from app.engine.ytdlp import YtDlpEngine
 from app.infra.history import HistoryStore
 from app.infra.logging_setup import setup_logging
 from app.infra.pending import PendingStore
+from app.infra.seen_playlists import SeenPlaylists
 from app.infra.paths import LOGS_DIR, TOOLS_DIR
 from app.infra.settings import Settings, default_settings_file
 from app.ui.main_window import MainWindow
@@ -38,6 +39,7 @@ def main() -> int:
         engine, HistoryStore(settings_file.with_name("downloads.db")), settings)
     # Also takes over the unfinished download saved by the previous version.
     manager.load(PendingStore(settings_file.with_name("pending.json")))
+    manager.seen_playlists = SeenPlaylists(settings_file.with_name("playlists.json"))
     window = MainWindow(engine, settings, manager)
     window.show()
 

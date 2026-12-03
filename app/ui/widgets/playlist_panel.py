@@ -30,6 +30,7 @@ from app.core.playlist_view import (
     PlaylistChoice,
     PlaylistRow,
     minutes_text,
+    planned_name,
 )
 from app.infra.settings import Settings
 from app.ui.widgets.choice import Choice
@@ -213,7 +214,7 @@ class PlaylistPanel(QWidget):
         self._folder_timer.setInterval(350)
         self._folder_timer.timeout.connect(self._folder_changed)
         self.subfolder.textChanged.connect(lambda _t: self._folder_timer.start())
-        self.names.currentIndexChanged.connect(lambda _i: self._update_prefixes())
+        self.names.currentIndexChanged.connect(lambda _i: self._naming_changed())
         self.type.currentIndexChanged.connect(self._type_changed)
         self.select_all.clicked.connect(lambda _c=False: self._select("all"))
         self.select_none.clicked.connect(lambda _c=False: self._select("none"))
@@ -233,10 +234,13 @@ class PlaylistPanel(QWidget):
     def show_playlist(
         self, info: PlaylistInfo, source_id: str, connection: ConnectionMode,
         video_status: Callable[[str, Path], str | None],
-        seen: Callable[[str], bool],
+        seen: Callable[[PlaylistInfo], set[str] | None],
     ) -> None:
         self._source_id, self._connection = source_id, connection
-        self._video_status, self._seen = video_status, seen
+        self._video_status = video_status
+        self._info = info
+        # The videos this playlist had when it was last read (None: first time).
+        self._known = seen(info)
         self.folder.setText(str(self._settings.download_folder))
         self.subfolder.setText(sanitize_filename(info.title) or "Playlist")
         self.title.setText(self.tr("{} · {} videos").format(info.title, len(info.entries)))
@@ -245,6 +249,7 @@ class PlaylistPanel(QWidget):
             if info.more_than_limit else "")
         self.cut_note.setVisible(info.more_than_limit)
         self.message.setText("")
+        self._choice = None   # the markers below must not read the old list
         self._choice = PlaylistChoice(
             info, self._playlist_folder(), self._marker,
             self._settings.playlist_page_size)
@@ -261,13 +266,21 @@ class PlaylistPanel(QWidget):
             return Marker.IN_LIST
         if status == "done":
             return Marker.DOWNLOADED
-        if name_in_use(folder, sanitize_filename(entry.title)):
+        if name_in_use(folder, self._planned_name(entry)):
             return Marker.FILE
         if status == "elsewhere":
             return Marker.ELSEWHERE
-        if self._seen(self._choice.info.playlist_id if self._choice else ""):
+        if (self._known is not None and entry.video_id
+                and entry.video_id not in self._known):
             return Marker.NEW
         return None
+
+    def _planned_name(self, entry) -> str:
+        """The name this video would be saved under now (numbered if chosen,
+        with a name changed by hand)."""
+        title = self._choice.name_text(entry.position) if self._choice else entry.title
+        return planned_name(entry.position, len(self._info.entries), title,
+                            entry.video_id, bool(self.names.currentData()))
 
     # ----- changes -----
 
@@ -287,6 +300,12 @@ class PlaylistPanel(QWidget):
         if self._choice.folder == Path(self.folder.text()) / name:
             return  # nothing changed; keep the scroll position
         self._choice.set_folder(self._playlist_folder())
+        self._render()
+
+    def _naming_changed(self) -> None:
+        """Numbered or not changes which file names count as "File found"."""
+        if self._choice is not None:
+            self._choice.set_folder(self._playlist_folder())
         self._render()
 
     def _type_changed(self) -> None:

@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+from app.core.filenames import sanitize_filename
+
 from app.core.manager import QUEUED
 from app.core.models import ConnectionMode, DownloadMode, PlaylistItem
 from app.engine.errors import EngineError, ErrorKind, classify
@@ -154,11 +156,9 @@ def test_playlist_details_survive_a_restart(world):
 def test_what_the_list_knows_about_a_video(world):
     folder = world.folder / "L"
     assert world.manager.video_status(f"{URL}&n=1", folder) is None
-    assert not world.manager.playlist_seen("PL1")
     world.manager.add_playlist(items(folder, 2))
     assert world.manager.video_status(f"{URL}&n=1", folder) == "list"
     assert world.manager.video_status(f"{URL}&n=1", world.folder / "other") is None
-    assert world.manager.playlist_seen("PL1")
 
 
 def test_the_wait_between_downloads_is_a_setting(world, tmp_path):
@@ -391,3 +391,44 @@ def test_a_video_downloaded_elsewhere_is_ticked_and_marks_follow_the_folder(tmp_
     choice.set_folder(tmp_path / "here")
     choice.set_folder(tmp_path / "none")
     assert not choice.is_ticked(1)                        # unticked by hand
+
+
+def test_a_finished_download_whose_file_is_gone_counts_for_nothing_anywhere(world):
+    from app.core.models import RecordState
+    folder = world.folder / "L"
+    world.manager.add_playlist(items(folder, 1))
+    record = world.manager.records[0]
+    file = folder / "one.mp4"
+    folder.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(b"x")
+    record.state, record.file_path = RecordState.COMPLETE, file
+    assert world.manager.video_status(f"{URL}&n=1", world.folder / "other") == "elsewhere"
+    file.unlink()
+    assert world.manager.video_status(f"{URL}&n=1", world.folder / "other") is None
+
+
+def test_new_means_not_in_the_previous_reading_of_the_playlist(tmp_path):
+    from app.infra.seen_playlists import SeenPlaylists
+    store = SeenPlaylists(tmp_path / "playlists.json")
+    assert store.update("PL", ["a", "b"]) is None            # first reading
+    assert store.update("PL", ["a", "b", "c"]) == {"a", "b"}  # c is new now
+    again = SeenPlaylists(tmp_path / "playlists.json")        # survives a restart
+    assert again.update("PL", ["a", "b", "c"]) == {"a", "b", "c"}
+    assert again.update("", ["x"]) is None
+
+
+def test_the_seen_playlists_file_is_kept_small(tmp_path):
+    from app.infra.seen_playlists import MAX_PLAYLISTS, SeenPlaylists
+    store = SeenPlaylists(tmp_path / "p.json")
+    for n in range(MAX_PLAYLISTS + 5):
+        store.update(f"PL{n}", ["a"])
+    assert store.update("PL0", ["a"]) is None                  # forgotten
+    assert store.update(f"PL{MAX_PLAYLISTS + 4}", ["a"]) == {"a"}
+
+
+def test_the_planned_name_follows_numbering_and_edits():
+    from app.core.playlist_view import planned_name
+    assert planned_name(3, 12, "Song / One", "id", False) == sanitize_filename("Song / One")
+    assert planned_name(3, 12, "Song", "id", True) == "03 - Song"
+    assert planned_name(7, 120, "Song", "id", True) == "007 - Song"
+    assert planned_name(1, 5, "", "vid", False) == "vid"

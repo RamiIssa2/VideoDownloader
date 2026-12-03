@@ -64,6 +64,15 @@ class PlaylistRow:
         return self.marker.value if self.marker else ""
 
 
+def planned_name(position: int, total: int, title: str, video_id: str,
+                 numbered: bool) -> str:
+    """The file name (without extension) a playlist video is saved under."""
+    base = sanitize_filename(title) or sanitize_filename(video_id) or f"video {position}"
+    if not numbered:
+        return base
+    return f"{position:0{max(2, len(str(total)))}d} - {base}"
+
+
 class PlaylistChoice:
     def __init__(self, info: PlaylistInfo, folder: Path, find_marker: MarkerFinder,
                  page_size: int = 15) -> None:
@@ -209,11 +218,8 @@ class PlaylistChoice:
 
     def file_name(self, position: int, numbered: bool) -> str:
         entry = self._entry(position)
-        base = sanitize_filename(self.name_text(position)) or sanitize_filename(
-            entry.video_id) or f"video {position}"
-        if not numbered:
-            return base
-        return f"{self.number_text(position)} - {base}"
+        return planned_name(position, len(self._rows), self.name_text(position),
+                            entry.video_id, numbered)
 
     def _entry(self, position: int) -> PlaylistEntry:
         return self._rows[position - 1].entry
