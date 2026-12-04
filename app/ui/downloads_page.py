@@ -39,6 +39,8 @@ from app.ui.widgets.common import plain_label
 from app.ui.widgets.filter_bar import FilterBar
 from app.ui.widgets.floating import FloatingPanel
 from app.ui.widgets.group_header import GroupHeader
+from app.ui.widgets.group_paint import LINE_WIDTH, GroupPainted
+from app.ui.widgets.group_table import GroupTable
 from app.ui.widgets.name_cell import NameCell
 from app.ui.widgets.short_warning import ShortWarning
 
@@ -65,8 +67,8 @@ def _icon_button(name: str = "") -> QToolButton:
     return button
 
 
-def _centered(*widgets) -> QWidget:
-    holder = QWidget()
+def _centered(*widgets) -> GroupPainted:
+    holder = GroupPainted()
     layout = QHBoxLayout(holder)
     layout.setContentsMargins(2, 0, 2, 0)
     for widget in widgets:
@@ -79,7 +81,7 @@ class _RowWidgets:
     survive progress updates."""
 
     def __init__(self, page: "DownloadsPage", table: QTableWidget,
-                 index: int, record_id: int, indent: int = 0) -> None:
+                 index: int, record_id: int, grouped: bool = False) -> None:
         self.first_action: Action | None = None
         self.second_action: Action | None = None
         self.first = _icon_button()
@@ -88,10 +90,12 @@ class _RowWidgets:
             lambda _checked=False: page.perform(record_id, self.first_action))
         self.second.clicked.connect(
             lambda _checked=False: page.perform(record_id, self.second_action))
-        table.setCellWidget(index, _FIRST, _centered(self.first))
-        table.setCellWidget(index, _SECOND, _centered(self.second))
+        first_cell = _centered(self.first)
+        second_cell = _centered(self.second)
+        table.setCellWidget(index, _FIRST, first_cell)
+        table.setCellWidget(index, _SECOND, second_cell)
 
-        status = QWidget()
+        status = GroupPainted()
         layout = QVBoxLayout(status)
         layout.setContentsMargins(6, 3, 6, 3)
         layout.setSpacing(2)
@@ -116,12 +120,12 @@ class _RowWidgets:
         self.open.setToolTip(page.tr("Open file"))
         self.open.setAccessibleName(page.tr("Open file"))
         self.open.clicked.connect(lambda _checked=False: page.open_file(record_id))
-        table.setCellWidget(index, _PERCENT, _centered(self.percent, self.open))
+        percent_cell = _centered(self.percent, self.open)
+        table.setCellWidget(index, _PERCENT, percent_cell)
 
         self.name_cell = NameCell(page.tr("Details"))
         self.name_cell.details_requested.connect(
             lambda: page.show_details(record_id))
-        self.name_cell.set_indent(indent)
         table.setCellWidget(index, _NAME, self.name_cell)
 
         self.items = {}
@@ -130,6 +134,13 @@ class _RowWidgets:
             item.setData(Qt.ItemDataRole.UserRole, record_id)
             table.setItem(index, column, item)
             self.items[column] = item
+        if grouped:
+            # The videos of a playlist: a light tint, and a blue line down the
+            # left edge that joins them to their header.
+            tint = DARK["group_tint"]
+            first_cell.set_group(tint, LINE_WIDTH)
+            for widget in (second_cell, status, percent_cell, self.name_cell):
+                widget.set_group(tint)
 
     def show(self, row: Row) -> None:
         for button, old, new in ((self.first, self.first_action, row.first),
@@ -243,7 +254,7 @@ class DownloadsPage(QWidget):
         no_match.addWidget(no_match_clear, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(self.no_match)
 
-        self.table = QTableWidget(0, 8)
+        self.table = GroupTable(0, 8)
         self.table.setHorizontalHeaderLabels(
             ["", "", self.tr("Name"), self.tr("Status"), "", self.tr("Size"),
              self.tr("Speed"), self.tr("Time")])
@@ -333,7 +344,10 @@ class DownloadsPage(QWidget):
                 self._row_of[entry.record_id] = index
                 self._rows[entry.record_id] = _RowWidgets(
                     self, self.table, index, entry.record_id,
-                    indent=22 if entry.group else 0)
+                    grouped=entry.group is not None)
+        self.table.set_row_tints({
+            index: DARK["group_head"] if entry.is_header else DARK["group_tint"]
+            for index, entry in enumerate(entries) if entry.group is not None})
         # A fold remembered for a group that is gone is forgotten.
         self._collapsed &= set(self._headers)
 

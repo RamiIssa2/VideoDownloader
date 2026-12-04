@@ -171,7 +171,7 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - [x] Audio as MP3 (`audio_mp3.zip`): tests 1-8 pass on my PC (278 tests); committed and pushed (2026-12-03)
 - Dropdown looks, first try (`looks1.zip`): filter panel passed (committed); single-choice lists failed: no hover colour, darker strips at the top and bottom of the list
 - [x] Dropdown looks, second try (`looks2.zip`): tests 1-4 pass on my PC (278 tests); committed and pushed (2026-12-03)
-- [ ] Milestone 6 (playlists): design approved. Step 1 tested and pushed (`playlists1.zip`). Fixes tested and pushed (`playlists2.zip`, `playlists3.zip`); refinements tested and pushed (`playlists5.zip`). Step 2 (header rows) built in `playlists6.zip`, waiting for my tests. Step 3 after.
+- [ ] Milestone 6 (playlists): design approved. Step 1 tested and pushed (`playlists1.zip`). Fixes tested and pushed (`playlists2.zip`, `playlists3.zip`); refinements tested and pushed (`playlists5.zip`). Step 2 (header rows) tested and pushed (`playlists6.zip`); its fixes in `playlists7.zip` (tested) and `playlists8.zip` (tested and works after folding and new downloads); look refinements in `playlists9.zip`, waiting for my tests. Step 3 after.
 
 Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
@@ -186,7 +186,7 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Test `playlists6.zip` (playlist header rows); commit and push. Then Claude builds step 3.
+1. Test `playlists9.zip` (whole-row tint, header line); answer the fold-memory question; commit and push. Then Claude builds step 3.
 2. Claude builds step 2 (collapsing playlist header rows) and step 3 ("Read exact qualities and size", per-video type/quality, on/off setting for the wait before reading details).
 3. Then 6F (output formats), 7 (log viewer, settings, updates, polish, guide and Help), 8 (packaging).
 
@@ -456,8 +456,12 @@ Result (2026-12-03): pytest 301 pass; checks D1-D10 and E1-E2 pass on my PC; ste
 Refinements (approved 2026-12-04, built in `playlists5.zip`, 309 tests, waiting for my tests): (a) File found uses the final name (numbered if chosen, edited name included) and refreshes when the naming option changes; (b) New = the video was not in the previous reading of that playlist (ids kept in `playlists.json` next to the settings: playlist and video ids only; first reading marks nothing); (c) a finished download whose file is gone counts for nothing, also for "Downloaded in another folder" (my files were deleted everywhere, so it showed wrongly).
 `playlists5.zip` tested: all checks pass (numbering, File found with numbering, deleted files, New marker); committed and pushed (2026-12-04).
 
-### Milestone 6 step 2 (built 2026-12-04, `playlists6.zip`, 314 tests, waiting for my tests)
+### Milestone 6 step 2 (built 2026-12-04, `playlists6.zip`, 314 tests; tested: 6 of 8 checks pass)
 Downloads list: a header row for each playlist (arrow to fold/unfold, name, "5 of 12 finished" plus ", 1 failed" if any, small overall bar, "Cancel remaining" with a confirmation); its videos are indented below. A group = neighbouring downloads of the same playlist (adding the same playlist again later makes a second group). The header shows when at least one of its videos is shown by the search/filters; search also matches the playlist name. A folded group still shows a video that causes a queue warning. "Cancel remaining" cancels the unfinished videos (running one last) and removes them from the list; finished ones stay.
+`playlists6.zip` tested (314 pass; 6 of 8 checks pass) and pushed. Findings, approved and built in `playlists7.zip` (315 tests, waiting for my tests): (1) a group = same playlist AND same folder; the header shows the folder name I typed; the same playlist in another folder is another group; search also matches the folder name; (2) the group is shown by a thin blue line on the left edge of its rows (header to last video) and a very light tint behind the videos (a stronger one on the header); the name indent was removed.
+`playlists7.zip` tested (315 pass): checks 1, 3, 4, 5, 7 pass. Findings: after a new download was added (and after folding) the videos lost the blue line and tint, because a row built while the page is visible is styled too early (fixed in `playlists8.zip`: the cells now paint the tint and line themselves instead of using style sheet rules); adding more videos of a playlist to a folder whose earlier group is further down starts a new group at the top, while a second add right after joins it. Question sent: keep that (each add is a batch, newest on top) or merge all of a folder's videos into one group.
+Decision: keep one group per batch of neighbouring downloads (agreed).
+`playlists8.zip` tested (315 pass): the line and tint stay after new downloads and folding. Findings, built in `playlists9.zip` (315 tests, waiting for my tests): the tint now covers the whole row (painted behind the table's cells, so no gaps); the header's blue line is thicker (5 px) and a little lighter than the videos' line (3 px). Question sent: remember which groups are folded after closing the app (now all unfold on start).
 
 Steps (PowerShell, project root; every command is shown alone so it can be copied):
 A. Make 7 small test videos: `New-Item -ItemType Directory -Force "$env:TEMP\vdplaylist"`, then `Push-Location "$env:TEMP\vdplaylist"`, then `$ffmpeg = (Resolve-Path C:\Dev\VideoDownloader\tools\ffmpeg.exe).Path`, then the loop `foreach ($n in 1..7) { & $ffmpeg -y -f lavfi -i "testsrc2=size=640x360:rate=25" -f lavfi -i "sine=frequency=$($n*100):sample_rate=44100" -t 6 -c:v libx264 -pix_fmt yuv420p -c:a aac "Test video $n.mp4" }`, then `Pop-Location`.

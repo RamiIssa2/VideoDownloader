@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolButton, QWi
 from app.core.formatting import elide_text
 from app.ui.icons import icon
 from app.ui.theme import DARK
+from app.ui.widgets.group_paint import GroupPainted
 
 
 class _NameLabel(QLabel):
@@ -67,7 +68,7 @@ class _NameLabel(QLabel):
             self.clicked.emit()
 
 
-class NameCell(QWidget):
+class NameCell(GroupPainted):
     details_requested = Signal()
 
     def __init__(self, details_text: str) -> None:
@@ -91,10 +92,6 @@ class NameCell(QWidget):
         layout.addWidget(self.name)
         layout.addWidget(self.info)
         layout.addStretch(1)
-
-    def set_indent(self, pixels: int) -> None:
-        """Move the cell's content right (for the videos of a playlist)."""
-        self.layout().setContentsMargins(6 + pixels, 0, 4, 0)
 
     def show_row(self, name: str, badge: str, tooltip: str) -> None:
         self.badge.setPixmap(icon(badge).pixmap(20, 20))

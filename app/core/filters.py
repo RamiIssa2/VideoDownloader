@@ -2,7 +2,7 @@
 
 Rules (approved for 5C):
 - The search text looks in the title, the file name, the website name and the
-  playlist name.
+  playlist name and the playlist's folder name.
 - Each filter group (website, status, type, file format) lets a row through
   when it matches ANY chosen value of that group; every active group must let
   it through, and so must the search text.
@@ -90,7 +90,9 @@ class RecordFilter:
         if needle:
             haystack = " ".join((record.title, record.file_name,
                                  record.request.name or "", site_name(record),
-                                 record.playlist_title or ""))
+                                 record.playlist_title or "",
+                                 record.request.folder.name
+                                 if record.playlist_id else ""))
             if needle not in haystack.casefold():
                 return False
         if self.sites and site_name(record) not in self.sites:

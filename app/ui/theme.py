@@ -15,6 +15,7 @@ DARK = {
     "accent": "#3b82f6", "accent_hover": "#5a97f7", "button": "#35373c",
     "warning": "#f0b35a", "paused": "#6e727a", "hover": "#41444b",
     "scroll": "#52555c", "scroll_hover": "#767a83",
+    "group_tint": "#25272c", "group_head": "#2f3238",
 }
 
 _TEMPLATE = """
@@ -80,7 +81,6 @@ QScrollBar::handle:hover {{ background: {scroll_hover}; }}
 QScrollBar::handle:pressed {{ background: {accent}; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; border: none; background: none; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
-QWidget#groupHeader {{ background: {field}; border-radius: 6px; }}
 QWidget#groupHeader QLabel {{ background: transparent; }}
 QLabel#groupTitle {{ font-weight: 600; }}
 QScrollArea#playlistList {{ border: 1px solid {border}; border-radius: 8px; }}

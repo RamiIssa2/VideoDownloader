@@ -1,8 +1,9 @@
 """Playlist groups in the Downloads list. No UI code, so it can be tested.
 
 The videos of a playlist are added together, so they sit next to each other in
-the list. A run of neighbouring downloads of the same playlist is one group and
-gets a header row. Adding the same playlist again later makes a new group.
+the list. A run of neighbouring downloads of the same playlist saved in the same
+folder is one group and gets a header row named after the folder. The same
+playlist saved in another folder is another group.
 """
 
 from collections.abc import Iterable
@@ -15,7 +16,7 @@ from app.core.models import DownloadRecord, RecordState
 class Group:
     key: int                       # the lowest record id in the group
     playlist_id: str
-    title: str
+    title: str                     # the folder name the person chose
     record_ids: tuple[int, ...]
 
 
@@ -30,6 +31,12 @@ class Entry:
         return self.record_id is None
 
 
+def _same_group(a: DownloadRecord, b: DownloadRecord) -> bool:
+    """The same playlist saved in the same folder."""
+    return (a.playlist_id == b.playlist_id
+            and str(a.request.folder).casefold() == str(b.request.folder).casefold())
+
+
 def build_entries(records: Iterable[DownloadRecord]) -> list[Entry]:
     """The table rows for the records, newest first as in the list."""
     entries: list[Entry] = []
@@ -40,15 +47,15 @@ def build_entries(records: Iterable[DownloadRecord]) -> list[Entry]:
             return
         group = Group(
             key=min(r.id for r in run), playlist_id=run[0].playlist_id or "",
-            title=next((r.playlist_title for r in run if r.playlist_title), "")
-            or "Playlist",
+            title=run[0].request.folder.name or "Playlist",
             record_ids=tuple(r.id for r in run))
         entries.append(Entry(None, group))
         entries.extend(Entry(r.id, group) for r in run)
         run.clear()
 
     for record in records:
-        if record.playlist_id and run and run[0].playlist_id == record.playlist_id:
+        if (record.playlist_id and run
+                and _same_group(run[0], record)):
             run.append(record)
             continue
         close()
