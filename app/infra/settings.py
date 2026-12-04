@@ -101,6 +101,18 @@ class Settings:
         self._write("playlist_page_size", int(count))
 
     @property
+    def folded_groups(self) -> list[int]:
+        """The playlist groups folded in the Downloads list (by their key)."""
+        value = self._read().get("folded_groups")
+        if isinstance(value, list):
+            return [v for v in value if isinstance(v, int) and not isinstance(v, bool)]
+        return []
+
+    @folded_groups.setter
+    def folded_groups(self, keys) -> None:
+        self._write("folded_groups", sorted(int(k) for k in keys))
+
+    @property
     def keep_history(self) -> bool:
         # On unless explicitly turned off.
         return self._read().get("keep_history") is not False

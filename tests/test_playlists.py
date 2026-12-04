@@ -508,3 +508,12 @@ def test_search_finds_videos_by_playlist_name(world):
     assert RecordFilter(text="summer").matches(record, world.manager)
     assert RecordFilter(text="holiday").matches(record, world.manager)
     assert not RecordFilter(text="winter").matches(record, world.manager)
+
+
+def test_folded_groups_are_remembered(tmp_path):
+    settings = Settings(tmp_path / "s.json")
+    assert settings.folded_groups == []
+    settings.folded_groups = {7, 3}
+    assert Settings(tmp_path / "s.json").folded_groups == [3, 7]
+    (tmp_path / "s.json").write_text('{"folded_groups": [1, "x", true, 2]}')
+    assert Settings(tmp_path / "s.json").folded_groups == [1, 2]

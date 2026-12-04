@@ -238,6 +238,14 @@ class DownloadManager:
         return max(0, math.ceil(self.gap_seconds - (self._clock() - last)))
 
     @property
+    def folded_groups(self) -> set[int]:
+        return set(getattr(self._settings, "folded_groups", ()))
+
+    def save_folded_groups(self, keys: set[int]) -> None:
+        if hasattr(self._settings, "folded_groups"):
+            self._settings.folded_groups = keys
+
+    @property
     def gap_seconds(self) -> int:
         return getattr(self._settings, "gap_seconds", GAP_SECONDS)
 

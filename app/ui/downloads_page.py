@@ -197,7 +197,7 @@ class DownloadsPage(QWidget):
         self._entries: list[Entry] = []
         self._row_of: dict[int, int] = {}         # record id -> table row
         self._headers: dict[int, tuple[int, GroupHeader]] = {}  # group key -> row
-        self._collapsed: set[int] = set()         # folded groups (by key)
+        self._collapsed: set[int] = set(self._manager.folded_groups)  # folded groups
         self._missing: set[int] = set()
         self._popup_open = False
         self._unfinished: set[int] | None = None  # to notice hidden finishes
@@ -349,7 +349,9 @@ class DownloadsPage(QWidget):
             index: DARK["group_head"] if entry.is_header else DARK["group_tint"]
             for index, entry in enumerate(entries) if entry.group is not None})
         # A fold remembered for a group that is gone is forgotten.
-        self._collapsed &= set(self._headers)
+        if not self._collapsed <= set(self._headers):
+            self._collapsed &= set(self._headers)
+            self._manager.save_folded_groups(self._collapsed)
 
     def _group_records(self, group) -> list:
         records = (self._manager.get(i) for i in group.record_ids)
@@ -375,6 +377,7 @@ class DownloadsPage(QWidget):
             self._collapsed.discard(key)
         else:
             self._collapsed.add(key)
+        self._manager.save_folded_groups(self._collapsed)
         self._show_headers()
         self.apply_filter()
 
