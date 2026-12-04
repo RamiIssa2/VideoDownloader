@@ -80,6 +80,9 @@ QScrollBar::handle:hover {{ background: {scroll_hover}; }}
 QScrollBar::handle:pressed {{ background: {accent}; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; border: none; background: none; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+QWidget#groupHeader {{ background: {field}; border-radius: 6px; }}
+QWidget#groupHeader QLabel {{ background: transparent; }}
+QLabel#groupTitle {{ font-weight: 600; }}
 QScrollArea#playlistList {{ border: 1px solid {border}; border-radius: 8px; }}
 QPushButton#quiet {{ background: transparent; color: {muted}; }}
 QPushButton#quiet:hover {{ color: {text}; }}

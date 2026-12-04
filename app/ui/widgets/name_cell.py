@@ -92,6 +92,10 @@ class NameCell(QWidget):
         layout.addWidget(self.info)
         layout.addStretch(1)
 
+    def set_indent(self, pixels: int) -> None:
+        """Move the cell's content right (for the videos of a playlist)."""
+        self.layout().setContentsMargins(6 + pixels, 0, 4, 0)
+
     def show_row(self, name: str, badge: str, tooltip: str) -> None:
         self.badge.setPixmap(icon(badge).pixmap(20, 20))
         self.name.set_name(name)

@@ -432,3 +432,68 @@ def test_the_planned_name_follows_numbering_and_edits():
     assert planned_name(3, 12, "Song", "id", True) == "03 - Song"
     assert planned_name(7, 120, "Song", "id", True) == "007 - Song"
     assert planned_name(1, 5, "", "vid", False) == "vid"
+
+
+# ----- groups in the Downloads list (step 2) -----
+
+def _record(n, playlist=None, state=None, percent=None, title=None):
+    from app.core.models import DownloadRecord, DownloadRequest, RecordState
+    request = DownloadRequest(url=f"http://x/{n}", folder=Path("/f"), name=f"v{n}")
+    record = DownloadRecord(source_id="video_link", title=f"v{n}",
+                            request=request, id=n)
+    record.state = state or RecordState.UNFINISHED
+    record.playlist_id = playlist
+    record.playlist_title = title if playlist else None
+    if percent is not None:
+        record.downloaded, record.total = percent, 100
+    return record
+
+
+def test_neighbouring_videos_of_a_playlist_get_one_header():
+    from app.core.groups import build_entries
+    records = [_record(9), _record(8, "A", title="List A"),
+               _record(7, "A", title="List A"), _record(6, "B", title="List B"),
+               _record(5)]
+    entries = build_entries(records)
+    assert [(e.record_id, e.is_header) for e in entries] == [
+        (9, False), (None, True), (8, False), (7, False),
+        (None, True), (6, False), (5, False)]
+    header = entries[1].group
+    assert header.title == "List A" and header.key == 7
+    assert header.record_ids == (8, 7)
+    assert entries[0].group is None and entries[6].group is None
+
+
+def test_the_same_playlist_added_twice_with_something_between_is_two_groups():
+    from app.core.groups import build_entries
+    records = [_record(4, "A"), _record(3), _record(2, "A"), _record(1, "A")]
+    headers = [e.group for e in build_entries(records) if e.is_header]
+    assert [g.record_ids for g in headers] == [(4,), (2, 1)]
+
+
+def test_the_header_counts_finished_and_failed_videos_and_the_overall_progress():
+    from app.core.groups import summarize
+    from app.core.models import RecordState
+    records = [_record(1, "A", RecordState.COMPLETE), _record(2, "A", percent=50),
+               _record(3, "A", RecordState.ERROR), _record(4, "A")]
+    summary = summarize(records)
+    assert summary.text == "1 of 4 finished, 1 failed"
+    assert summary.remaining == 3
+    assert summary.percent == (100 + 50 + 0 + 0) / 4
+    assert summarize([_record(1, "A", RecordState.COMPLETE)]).text == "1 of 1 finished"
+
+
+def test_cancel_remaining_leaves_the_running_one_for_last():
+    from app.core.groups import cancel_order
+    from app.core.models import RecordState
+    records = [_record(1, "A", RecordState.COMPLETE), _record(2, "A"),
+               _record(3, "A"), _record(4, "A")]
+    assert cancel_order(records, 2) == [3, 4, 2]
+    assert cancel_order(records, None) == [2, 3, 4]
+
+
+def test_search_finds_videos_by_playlist_name(world):
+    from app.core.filters import RecordFilter
+    record = _record(1, "A", title="Summer Mix")
+    assert RecordFilter(text="summer").matches(record, world.manager)
+    assert not RecordFilter(text="winter").matches(record, world.manager)

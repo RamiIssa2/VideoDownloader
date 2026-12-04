@@ -171,7 +171,7 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - [x] Audio as MP3 (`audio_mp3.zip`): tests 1-8 pass on my PC (278 tests); committed and pushed (2026-12-03)
 - Dropdown looks, first try (`looks1.zip`): filter panel passed (committed); single-choice lists failed: no hover colour, darker strips at the top and bottom of the list
 - [x] Dropdown looks, second try (`looks2.zip`): tests 1-4 pass on my PC (278 tests); committed and pushed (2026-12-03)
-- [ ] Milestone 6 (playlists): design approved. Step 1 tested and pushed (`playlists1.zip`). Fixes tested and pushed (`playlists2.zip`, `playlists3.zip`); refinements in `playlists5.zip`, waiting for my tests. Steps 2 and 3 after.
+- [ ] Milestone 6 (playlists): design approved. Step 1 tested and pushed (`playlists1.zip`). Fixes tested and pushed (`playlists2.zip`, `playlists3.zip`); refinements tested and pushed (`playlists5.zip`). Step 2 (header rows) built in `playlists6.zip`, waiting for my tests. Step 3 after.
 
 Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
@@ -186,7 +186,7 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Test `playlists5.zip` (markers); commit and push. Then Claude builds step 2.
+1. Test `playlists6.zip` (playlist header rows); commit and push. Then Claude builds step 3.
 2. Claude builds step 2 (collapsing playlist header rows) and step 3 ("Read exact qualities and size", per-video type/quality, on/off setting for the wait before reading details).
 3. Then 6F (output formats), 7 (log viewer, settings, updates, polish, guide and Help), 8 (packaging).
 
@@ -454,7 +454,10 @@ Result (2026-12-03): pytest 301 pass; checks D1-D10 and E1-E2 pass on my PC; ste
 5. "Video without audio" gives Unsupported format on the local playlist test files because they are ordinary mp4 files with sound inside (the old DASH test had separate streams). Correct behaviour, not a bug: for that check use the DASH test (see "Local merge test").
 `playlists2.zip` tested (303 pass): checks 1, 2, 5 pass. Check 3 FAILED (dropdowns still changed: the wheel itself gave them focus); fixed in `playlists3.zip` (one file, `choice.py`: StrongFocus). Check 4: "Already in the list" shows, but videos marked "Downloaded before" stayed ticked; Claude asked for the exact steps. `playlists3.zip` tested: check 3 passes; committed and pushed (2026-12-04). Check 4 findings: "Downloaded before" is looked up by link only (any folder), so it also shows in a new empty folder, and it takes priority over "File found". Marker rules (approved, built in `playlists4.zip`, tested and pushed): Downloaded before = same folder in history and the file still there; File found = file name match without history; Downloaded in another folder = quiet note, still ticked; Select all does not tick Downloaded before / File found videos; changing the folder name re-evaluates the ticks (my own ticks are kept).
 Refinements (approved 2026-12-04, built in `playlists5.zip`, 309 tests, waiting for my tests): (a) File found uses the final name (numbered if chosen, edited name included) and refreshes when the naming option changes; (b) New = the video was not in the previous reading of that playlist (ids kept in `playlists.json` next to the settings: playlist and video ids only; first reading marks nothing); (c) a finished download whose file is gone counts for nothing, also for "Downloaded in another folder" (my files were deleted everywhere, so it showed wrongly).
-Open: in my numbered-folder test a folder made by the app showed "Downloaded in another folder" instead of "Downloaded before"; not explained yet. To retest with `playlists5.zip` and report details if it repeats.
+`playlists5.zip` tested: all checks pass (numbering, File found with numbering, deleted files, New marker); committed and pushed (2026-12-04).
+
+### Milestone 6 step 2 (built 2026-12-04, `playlists6.zip`, 314 tests, waiting for my tests)
+Downloads list: a header row for each playlist (arrow to fold/unfold, name, "5 of 12 finished" plus ", 1 failed" if any, small overall bar, "Cancel remaining" with a confirmation); its videos are indented below. A group = neighbouring downloads of the same playlist (adding the same playlist again later makes a second group). The header shows when at least one of its videos is shown by the search/filters; search also matches the playlist name. A folded group still shows a video that causes a queue warning. "Cancel remaining" cancels the unfinished videos (running one last) and removes them from the list; finished ones stay.
 
 Steps (PowerShell, project root; every command is shown alone so it can be copied):
 A. Make 7 small test videos: `New-Item -ItemType Directory -Force "$env:TEMP\vdplaylist"`, then `Push-Location "$env:TEMP\vdplaylist"`, then `$ffmpeg = (Resolve-Path C:\Dev\VideoDownloader\tools\ffmpeg.exe).Path`, then the loop `foreach ($n in 1..7) { & $ffmpeg -y -f lavfi -i "testsrc2=size=640x360:rate=25" -f lavfi -i "sine=frequency=$($n*100):sample_rate=44100" -t 6 -c:v libx264 -pix_fmt yuv420p -c:a aac "Test video $n.mp4" }`, then `Pop-Location`.

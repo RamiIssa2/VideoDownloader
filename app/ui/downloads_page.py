@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from app.core.filenames import sanitize_filename
 from app.core.filters import RecordFilter, options
+from app.core.groups import Entry, build_entries, cancel_order, summarize
 from app.core.manager import NOT_RESUMABLE
 from app.core.models import ConnectionMode, RecordState
 from app.core.messages import ago_text, hold_text
@@ -37,6 +38,7 @@ from app.ui.theme import DARK
 from app.ui.widgets.common import plain_label
 from app.ui.widgets.filter_bar import FilterBar
 from app.ui.widgets.floating import FloatingPanel
+from app.ui.widgets.group_header import GroupHeader
 from app.ui.widgets.name_cell import NameCell
 from app.ui.widgets.short_warning import ShortWarning
 
@@ -77,7 +79,7 @@ class _RowWidgets:
     survive progress updates."""
 
     def __init__(self, page: "DownloadsPage", table: QTableWidget,
-                 index: int, record_id: int) -> None:
+                 index: int, record_id: int, indent: int = 0) -> None:
         self.first_action: Action | None = None
         self.second_action: Action | None = None
         self.first = _icon_button()
@@ -119,6 +121,7 @@ class _RowWidgets:
         self.name_cell = NameCell(page.tr("Details"))
         self.name_cell.details_requested.connect(
             lambda: page.show_details(record_id))
+        self.name_cell.set_indent(indent)
         table.setCellWidget(index, _NAME, self.name_cell)
 
         self.items = {}
@@ -179,7 +182,11 @@ class DownloadsPage(QWidget):
         self._controller = controller
         self._manager = controller.manager
         self._rows: dict[int, _RowWidgets] = {}
-        self._order: list[int] = []
+        self._order: list[tuple] = []             # what each table row is
+        self._entries: list[Entry] = []
+        self._row_of: dict[int, int] = {}         # record id -> table row
+        self._headers: dict[int, tuple[int, GroupHeader]] = {}  # group key -> row
+        self._collapsed: set[int] = set()         # folded groups (by key)
         self._missing: set[int] = set()
         self._popup_open = False
         self._unfinished: set[int] | None = None  # to notice hidden finishes
@@ -289,23 +296,90 @@ class DownloadsPage(QWidget):
 
     def refresh(self) -> None:
         records = self._manager.records
-        order = [r.id for r in records]
+        entries = build_entries(records)
+        order = [(e.record_id, e.group.key if e.is_header else None)
+                 for e in entries]
         if order != self._order:
-            self._order = order
-            self.table.setRowCount(0)
-            self.table.setRowCount(len(order))
-            self._rows = {
-                record_id: _RowWidgets(self, self.table, index, record_id)
-                for index, record_id in enumerate(order)}
+            self._rebuild(entries, order)
         for record in records:
             self._rows[record.id].show(build_row(
                 record, self._manager, record.id in self._missing))
+        self._show_headers()
         self.clear_button.setVisible(self._manager.has_finished)
         self.filter_bar.set_options(
             options(records, self._manager, self._missing))
         self.apply_filter()
         self._show_queue_button()
         self._show_holds()
+
+    def _rebuild(self, entries: list[Entry], order: list[tuple]) -> None:
+        self._order, self._entries = order, entries
+        self.table.clearSpans()
+        self.table.setRowCount(0)
+        self.table.setRowCount(len(entries))
+        self._rows, self._row_of, self._headers = {}, {}, {}
+        for index, entry in enumerate(entries):
+            if entry.is_header:
+                header = GroupHeader(self.tr("Cancel remaining"))
+                key = entry.group.key
+                header.toggled.connect(lambda key=key: self._toggle_group(key))
+                header.cancel_requested.connect(
+                    lambda group=entry.group: self._ask_cancel_group(group))
+                self.table.setSpan(index, 0, 1, self.table.columnCount())
+                self.table.setCellWidget(index, 0, header)
+                self.table.setRowHeight(index, 40)
+                self._headers[key] = (index, header)
+            else:
+                self._row_of[entry.record_id] = index
+                self._rows[entry.record_id] = _RowWidgets(
+                    self, self.table, index, entry.record_id,
+                    indent=22 if entry.group else 0)
+        # A fold remembered for a group that is gone is forgotten.
+        self._collapsed &= set(self._headers)
+
+    def _group_records(self, group) -> list:
+        records = (self._manager.get(i) for i in group.record_ids)
+        return [r for r in records if r is not None]
+
+    def _show_headers(self) -> None:
+        for entry in self._entries:
+            if not entry.is_header:
+                continue
+            group = entry.group
+            _row, header = self._headers[group.key]
+            records = self._group_records(group)
+            summary = summarize(records)
+            collapsed = group.key in self._collapsed
+            header.show_group(
+                group.title, summary.text, summary.percent,
+                summary.remaining > 0, collapsed,
+                self.tr("Show the videos") if collapsed
+                else self.tr("Hide the videos"))
+
+    def _toggle_group(self, key: int) -> None:
+        if key in self._collapsed:
+            self._collapsed.discard(key)
+        else:
+            self._collapsed.add(key)
+        self._show_headers()
+        self.apply_filter()
+
+    def _ask_cancel_group(self, group) -> None:
+        records = self._group_records(group)
+        order = cancel_order(records, self._manager.active_id)
+        if not order or self._popup_open:
+            return
+        choice = self._choose(
+            self.tr("Cancel remaining"),
+            self.tr("Cancel the {} unfinished downloads of “{}” and delete "
+                    "their partial files? Finished ones are kept.").format(
+                        len(order), group.title), "",
+            [("cancel", self.tr("Cancel remaining"))])
+        if choice != "cancel":
+            return
+        # The state may have changed while the popup was open.
+        order = cancel_order(self._group_records(group), self._manager.active_id)
+        self._controller.cancel_many(order)
 
     def apply_filter(self) -> None:
         """Hide the rows that the search and filters leave out. The rows stay in
@@ -314,12 +388,26 @@ class DownloadsPage(QWidget):
         records = manager.records
         shown = 0
         hidden_rows = {}
-        for index, record in enumerate(records):
+        group_visible: dict[int, bool] = {}
+        for entry in self._entries:
+            if entry.is_header:
+                continue
+            record = manager.get(entry.record_id)
+            if record is None:
+                continue
             visible = flt.shows(record, manager, record.id in self._missing)
-            self.table.setRowHidden(index, not visible)
             shown += visible
             if not visible:
                 hidden_rows[record.id] = record
+            folded = (entry.group is not None
+                      and entry.group.key in self._collapsed
+                      and not flt.causes_warning(record, manager))
+            self.table.setRowHidden(self._row_of[record.id], not visible or folded)
+            if entry.group is not None:
+                group_visible[entry.group.key] = (
+                    group_visible.get(entry.group.key, False) or visible)
+        for key, (row, _header) in self._headers.items():
+            self.table.setRowHidden(row, not group_visible.get(key, False))
         self.filter_bar.setVisible(bool(records))
         self.filter_bar.show_state(shown, len(records))
         self.empty.setVisible(not records)
@@ -433,8 +521,13 @@ class DownloadsPage(QWidget):
 
     def select_record(self, record_id: int) -> None:
         """Highlight one row (used by the duplicate popup)."""
-        if record_id in self._order:
-            row = self._order.index(record_id)
+        if record_id in self._row_of:
+            for entry in self._entries:
+                if entry.record_id == record_id and entry.group is not None:
+                    self._collapsed.discard(entry.group.key)   # show it
+            self._show_headers()
+            self.apply_filter()
+            row = self._row_of[record_id]
             self.table.selectRow(row)
             self.table.scrollToItem(self.table.item(row, _NAME))
 

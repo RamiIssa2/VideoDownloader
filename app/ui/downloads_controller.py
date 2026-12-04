@@ -106,6 +106,13 @@ class DownloadsController(QObject):
         self._report(self.manager.cancel(record_id))
         self.changed.emit()
 
+    def cancel_many(self, record_ids: list[int]) -> None:
+        """Cancel several downloads (a playlist's remaining ones), in the order
+        given."""
+        for record_id in record_ids:
+            self._report(self.manager.cancel(record_id))
+        self.changed.emit()
+
     def stop_retrying(self, record_id: int) -> None:
         if self.manager.retry_waiting(record_id):
             self.manager.stop_retry()

@@ -1,7 +1,8 @@
 """Search and filters for the Downloads list. No UI code, so it can be tested.
 
 Rules (approved for 5C):
-- The search text looks in the title, the file name and the website name.
+- The search text looks in the title, the file name, the website name and the
+  playlist name.
 - Each filter group (website, status, type, file format) lets a row through
   when it matches ANY chosen value of that group; every active group must let
   it through, and so must the search text.
@@ -88,7 +89,8 @@ class RecordFilter:
         needle = self.text.strip().casefold()
         if needle:
             haystack = " ".join((record.title, record.file_name,
-                                 record.request.name or "", site_name(record)))
+                                 record.request.name or "", site_name(record),
+                                 record.playlist_title or ""))
             if needle not in haystack.casefold():
                 return False
         if self.sites and site_name(record) not in self.sites:
