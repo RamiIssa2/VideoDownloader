@@ -376,7 +376,7 @@ class DownloadManager:
             request = DownloadRequest(
                 item.url, item.folder, item.name, connection=item.connection,
                 mode=item.mode, max_quality=item.max_quality,
-                audio_mp3=item.audio_mp3)
+                output=item.output)
             record = DownloadRecord(
                 item.source_id, item.title, request, created=self._clock(),
                 playlist_id=item.playlist_id, playlist_title=item.playlist_title,

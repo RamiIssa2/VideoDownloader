@@ -55,17 +55,27 @@ def default_quality(choices: list[int]) -> int | None:
 
 
 def estimate_size(
-    info: VideoInfo, mode: DownloadMode, quality: int | None
+    info: VideoInfo, mode: DownloadMode, quality: int | None,
+    output: str = "original",
 ) -> int | None:
     """Approximate download size in bytes, or None if it can't be known."""
-    chosen = _likely_streams(info, mode, quality)
+    chosen = _likely_streams(info, mode, quality, output)
     if not chosen or any(not f.size_bytes for f in chosen):
         return None  # never show a total with a part missing
     return int(sum(f.size_bytes for f in chosen))
 
 
+def _is_h264(f: FormatInfo) -> bool:
+    return (f.vcodec or "").lower().startswith(("avc", "h264"))
+
+
+def _is_aac(f: FormatInfo) -> bool:
+    return (f.acodec or "").lower().startswith(("mp4a", "aac"))
+
+
 def _likely_streams(
-    info: VideoInfo, mode: DownloadMode, quality: int | None
+    info: VideoInfo, mode: DownloadMode, quality: int | None,
+    output: str = "original",
 ) -> list[FormatInfo]:
     formats = info.formats
     audio_only = [f for f in formats if f.vcodec == "none" and f.has_audio]
@@ -80,6 +90,11 @@ def _likely_streams(
     videos = [f for f in formats if f.has_video]
     if mode is DownloadMode.VIDEO_ONLY:
         videos = [f for f in videos if _is_video_only(f)]
+    if output == "mp4":
+        # MP4 prefers H.264 (and AAC sound) when the site offers them.
+        videos = [f for f in videos if _is_h264(f)] or videos
+        aac = [f for f in audio_only if _is_aac(f)]
+        audio_only = aac or audio_only
     video = _pick_video(videos, quality)
     if video is None:
         # e.g. a direct file link whose codecs aren't reported

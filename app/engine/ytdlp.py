@@ -323,7 +323,7 @@ class YtDlpEngine:
             extra = () if stop is None else (stop,)
             result = self._runner(command, NAME_CHECK_TIMEOUT_SECONDS, *extra)
             name = expected_name(result.stdout, request.mode,
-                                 request.audio_mp3)
+                                 request.output)
         except (EngineError, OSError, subprocess.TimeoutExpired):
             log.warning("The file name couldn't be checked in advance",
                         exc_info=True)
@@ -526,29 +526,54 @@ def _format_args(request: DownloadRequest) -> list[str]:
     if request.streams:  # continue with exactly what was started
         args = ["--format", "+".join(p.format_id for p in request.streams)]
         if request.mode is DownloadMode.AUDIO_ONLY:
-            args += ["--extract-audio", *_mp3_args(request)]
+            args += ["--extract-audio", *_audio_args(request)]
+        else:
+            args += _container_args(request)
         return args
     if request.mode is DownloadMode.AUDIO_ONLY:
         # The best audio-only stream; if the site has none, the smallest video
         # that has sound. Without --audio-format, -x keeps the source's audio
         # codec (copying it out of the video).
-        return ["--format", "ba/w", "--extract-audio", *_mp3_args(request)]
+        return ["--format", "ba/w", "--extract-audio", *_audio_args(request)]
     selector = "bv" if request.mode is DownloadMode.VIDEO_ONLY else "bv*+ba/b"
     args = ["--format", selector]
+    sort = []
+    if request.output == "mp4":
+        # The streams most players accept: H.264 video, then AAC sound.
+        sort.append("vcodec:h264")
     if request.max_quality is not None:
         # Prefer the best quality up to this; else the smallest available.
-        args += ["--format-sort", f"res:{request.max_quality}"]
-    return args
+        sort.append(f"res:{request.max_quality}")
+    elif request.output == "mp4":
+        sort.append("res")
+    if request.output == "mp4":
+        sort.append("acodec:aac")
+    if sort:
+        args += ["--format-sort", ",".join(sort)]
+    return args + _container_args(request)
 
 
-def _mp3_args(request: DownloadRequest) -> list[str]:
-    # Quality 0 is the best variable bit rate (about 245 kbps).
-    return (["--audio-format", "mp3", "--audio-quality", "0"]
-            if request.audio_mp3 else [])
+def _container_args(request: DownloadRequest) -> list[str]:
+    """Repackage the streams in MP4 or MKV (nothing is re-encoded). A stream
+    that doesn't fit makes yt-dlp fail, which is shown to the person."""
+    if request.output in ("mp4", "mkv"):
+        return ["--merge-output-format", request.output,
+                "--remux-video", request.output]
+    return []
+
+
+def _audio_args(request: DownloadRequest) -> list[str]:
+    if request.output == "mp3":
+        # Quality 0 is the best variable bit rate (about 245 kbps).
+        return ["--audio-format", "mp3", "--audio-quality", "0"]
+    if request.output in ("m4a", "opus"):
+        # Values above 10 are a bit rate in kbps. Used only when re-encoding.
+        return ["--audio-format", request.output, "--audio-quality", "192"]
+    return []
 
 
 def expected_name(output: str, mode: DownloadMode,
-                  audio_mp3: bool = False) -> str | None:
+                  chosen: str = "original") -> str | None:
     """The final file name, from the name check's output."""
     for line in output.splitlines():
         if not line.startswith(_NAMECHECK):
@@ -560,9 +585,11 @@ def expected_name(output: str, mode: DownloadMode,
         except (ValueError, KeyError, TypeError):
             return None
         if mode is not DownloadMode.AUDIO_ONLY:
+            if chosen in ("mp4", "mkv") and name and "." in name:
+                return f"{name.rsplit('.', 1)[0]}.{chosen}"
             return name or None
         # The audio is saved after downloading, which can change the extension.
-        extension = "mp3" if audio_mp3 else str(data.get("ext") or "")
+        extension = chosen if chosen != "original" else str(data.get("ext") or "")
         if extension not in _KEPT_AUDIO:
             codec = str(data.get("acodec") or "")
             extension = next((ext for prefix, ext in _AUDIO_BY_CODEC

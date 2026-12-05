@@ -96,7 +96,7 @@ def items(folder, count=3, **extra):
     return [PlaylistItem(
         source_id="video_link", url=f"{URL}&n={n}", title=f"Video {n}",
         name=f"Video {n}", folder=folder, mode=DownloadMode.VIDEO_AUDIO,
-        max_quality=720, audio_mp3=False, connection=ConnectionMode.DIRECT,
+        max_quality=720, output="original", connection=ConnectionMode.DIRECT,
         playlist_id="PL1", playlist_title="My list", position=n, total=count,
         **extra) for n in range(1, count + 1)]
 
@@ -282,14 +282,14 @@ def test_the_items_added_follow_the_choices():
     choice = choice_of("a", "b", "c")
     choice.tick(2, False)
     folder = Path("/x/List")
-    built = choice.items("youtube", folder, DownloadMode.AUDIO_ONLY, 720, True,
+    built = choice.items("youtube", folder, DownloadMode.AUDIO_ONLY, 720, "mp3",
                          ConnectionMode.DIRECT, numbered=True)
     assert [i.name for i in built] == ["01 - Title a", "03 - Title c"]
     assert [i.position for i in built] == [1, 3] and built[0].total == 3
-    assert all(i.max_quality is None and i.audio_mp3 for i in built)
-    video = choice.items("youtube", folder, DownloadMode.VIDEO_AUDIO, 720, True,
+    assert all(i.max_quality is None and i.output == "mp3" for i in built)
+    video = choice.items("youtube", folder, DownloadMode.VIDEO_AUDIO, 720, "mp4",
                          ConnectionMode.DIRECT, numbered=False)
-    assert video[0].max_quality == 720 and not video[0].audio_mp3
+    assert video[0].max_quality == 720 and video[0].output == "mp4"
 
 
 def test_changing_the_folder_looks_the_marks_up_again():
@@ -532,26 +532,33 @@ def test_a_video_can_have_its_own_type_and_quality():
     choice.set_mode(2, DownloadMode.AUDIO_ONLY)
     choice.set_cap(3, 480)
     made = {i.position: i for i in choice.items(
-        "youtube", Path("/x"), DownloadMode.VIDEO_AUDIO, 1080, False,
+        "youtube", Path("/x"), DownloadMode.VIDEO_AUDIO, 1080, "original",
         ConnectionMode.DIRECT, False)}
     assert (made[1].mode, made[1].max_quality) == (DownloadMode.VIDEO_AUDIO, 1080)
     assert (made[2].mode, made[2].max_quality) == (DownloadMode.AUDIO_ONLY, None)
     assert (made[3].mode, made[3].max_quality) == (DownloadMode.VIDEO_AUDIO, 480)
     choice.set_cap(3, None)                    # back to "same as list"
     again = choice.items("youtube", Path("/x"), DownloadMode.VIDEO_AUDIO, 720,
-                         False, ConnectionMode.DIRECT, False)
+                         "original", ConnectionMode.DIRECT, False)
     assert again[2].max_quality == 720
 
 
-def test_best_available_means_no_limit_and_audio_follows_the_mp3_choice():
+def test_best_available_means_no_limit_and_audio_uses_the_audio_default():
     from app.core.playlist_view import BEST
     choice = choice_of("a", "b")
     choice.set_cap(1, BEST)
     choice.set_mode(2, DownloadMode.AUDIO_ONLY)
     made = choice.items("youtube", Path("/x"), DownloadMode.VIDEO_AUDIO, 1080,
-                        True, ConnectionMode.DIRECT, False)
-    assert made[0].max_quality is None and not made[0].audio_mp3
-    assert made[1].audio_mp3                       # an audio video gets MP3
+                        "mkv", ConnectionMode.DIRECT, False)
+    assert made[0].max_quality is None and made[0].output == "mkv"
+    assert made[1].output == "mp3"                 # an audio video: the default
+    choice.set_output(2, "opus")
+    again = choice.items("youtube", Path("/x"), DownloadMode.VIDEO_AUDIO, 1080,
+                         "mkv", ConnectionMode.DIRECT, False)
+    assert again[1].output == "opus"               # its own choice
+    choice.set_output(2, "mp4")                    # doesn't suit its type
+    assert choice.items("youtube", Path("/x"), DownloadMode.VIDEO_AUDIO, 1080,
+                        "mkv", ConnectionMode.DIRECT, False)[1].output == "mp3"
 
 
 def test_details_read_for_a_video_are_described_and_kept_with_the_item():

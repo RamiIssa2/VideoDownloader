@@ -65,7 +65,7 @@ class PlaylistItem:
     folder: Path
     mode: "DownloadMode"
     max_quality: int | None
-    audio_mp3: bool
+    output: str
     connection: "ConnectionMode"
     playlist_id: str
     playlist_title: str
@@ -129,7 +129,11 @@ class DownloadRequest:
     overwrite: bool = False          # replace an existing file, once complete
     mode: DownloadMode = DownloadMode.VIDEO_AUDIO
     streams: tuple[StreamPin, ...] = ()  # empty until yt-dlp has chosen
-    audio_mp3: bool = False          # audio only: save as MP3 (best quality)
+    output: str = "original"         # the format to save as (core.output)
+
+    @property
+    def audio_mp3(self) -> bool:
+        return self.output == "mp3"
 
 
 @dataclass(frozen=True)

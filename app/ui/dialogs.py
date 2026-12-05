@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.core.output import label
 from app.core.models import ConnectionMode, DownloadMode
 from app.core.table_view import record_error, website
 from app.ui.widgets.choice import Choice
@@ -69,6 +70,11 @@ def describe_type(record) -> str:
     return text
 
 
+def describe_format(record) -> str:
+    """The format the download is saved as; older downloads have none."""
+    return label(record.request.output)
+
+
 class DetailsDialog(QDialog):
     """Everything about one download that the table leaves out."""
 
@@ -92,6 +98,7 @@ class DetailsDialog(QDialog):
         form.setHorizontalSpacing(14)
         for label, value in (
             (self.tr("Type"), describe_type(record)),
+            (self.tr("Format"), describe_format(record)),
             (self.tr("Website"), website(record.request.url)[1]),
             (self.tr("Folder"), str(record.request.folder)),
             (self.tr("File"), record.file_path.name if record.file_path

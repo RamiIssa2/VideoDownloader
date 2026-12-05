@@ -23,7 +23,7 @@ from app.core.models import (
     StreamPin,
     VideoInfo,
 )
-from app.core.selection import has_audio_only_stream
+from app.core.output import resolve
 from app.engine.errors import EngineError, ErrorKind
 from app.engine.process import ProcessStopped
 from app.engine.ytdlp import YtDlpEngine
@@ -100,7 +100,9 @@ class DownloadSession:
         self.state = State.IDLE
         self.info: VideoInfo | None = None
         self.request: DownloadRequest | None = None
-        self.prefer_mp3 = True    # the person's choice for audio-only downloads
+        # The person's format choice for each kind of download (core.output).
+        self.output_audio = "mp3"
+        self.output_video = "original"
 
     def _require(self, *states: State) -> None:
         if self.state not in states:
@@ -159,12 +161,11 @@ class DownloadSession:
             self.info = None
             self.state = State.IDLE
 
-    def _wants_mp3(self, mode: DownloadMode) -> bool:
-        """Audio is saved as MP3 when the person prefers it, and always when the
-        site has no audio-only file (the format can't be known in advance then)."""
-        if mode is not DownloadMode.AUDIO_ONLY:
-            return False
-        return self.prefer_mp3 or not has_audio_only_stream(self.info)
+    def _output_for(self, mode: DownloadMode) -> str:
+        """The format this download is saved as (see core.output.resolve)."""
+        choice = (self.output_audio if mode is DownloadMode.AUDIO_ONLY
+                  else self.output_video)
+        return resolve(mode, choice, self.info)
 
     def begin_download(
         self,
@@ -183,7 +184,7 @@ class DownloadSession:
                                        extra_args=self._extra_args,
                                        overwrite=overwrite, mode=mode,
                                        max_quality=max_quality,
-                                       audio_mp3=self._wants_mp3(mode))
+                                       output=self._output_for(mode))
         self.title = self.info.title
         self._save()
         fresh = self._clock() - self._fetched_at < INFO_MAX_AGE_SECONDS
@@ -208,7 +209,7 @@ class DownloadSession:
                                        extra_args=self._extra_args,
                                        overwrite=overwrite, mode=mode,
                                        max_quality=max_quality,
-                                       audio_mp3=self._wants_mp3(mode))
+                                       output=self._output_for(mode))
         self.title = self.info.title
         self.state = State.PAUSED
         self._save()
@@ -226,7 +227,7 @@ class DownloadSession:
         request = DownloadRequest(url, folder, name or None, connection=connection,
                                   extra_args=self._extra_args, mode=mode,
                                   max_quality=max_quality,
-                                  audio_mp3=self._wants_mp3(mode))
+                                  output=self._output_for(mode))
         info_json = self.info.raw_json
         job = self._new_job(lambda: Outcome(
             OutcomeKind.CHECKED,

@@ -246,16 +246,16 @@ def test_mp3_is_asked_for_only_when_the_request_says_so(tools, tmp_path):
     plain = engine.build_download_command(
         DownloadRequest(URL, tmp_path, mode=AUDIO))
     mp3 = engine.build_download_command(
-        DownloadRequest(URL, tmp_path, mode=AUDIO, audio_mp3=True))
+        DownloadRequest(URL, tmp_path, mode=AUDIO, output="mp3"))
     assert "--audio-format" not in plain
     assert option(mp3, "--audio-format") == "mp3"
     assert option(mp3, "--audio-quality") == "0"  # best variable bit rate
     pinned = engine.build_download_command(DownloadRequest(
-        URL, tmp_path, mode=AUDIO, audio_mp3=True,
+        URL, tmp_path, mode=AUDIO, output="mp3",
         streams=(StreamPin("18", None),)))
     assert option(pinned, "--audio-format") == "mp3"
     video_request = engine.build_download_command(
-        DownloadRequest(URL, tmp_path, mode=VIDEO, audio_mp3=True))
+        DownloadRequest(URL, tmp_path, mode=VIDEO, output="mp3"))
     assert "--audio-format" not in video_request
 
 
@@ -263,22 +263,30 @@ def test_the_expected_name_is_mp3_whatever_the_source_is():
     line = "NAMECHECK|" + json.dumps(
         {"filename": "C:\\V\\n.webm", "ext": "webm", "acodec": "something"})
     assert expected_name(line, AUDIO) is None  # unknown: can't be told
-    assert expected_name(line, AUDIO, audio_mp3=True) == "n.mp3"
-    assert expected_name(line, VIDEO, audio_mp3=True) == "n.webm"
+    assert expected_name(line, AUDIO, "mp3") == "n.mp3"
+    assert expected_name(line, AUDIO, "opus") == "n.opus"
+    assert expected_name(line, VIDEO, "mp3") == "n.webm"
+    assert expected_name(line, VIDEO, "mp4") == "n.mp4"
+    assert expected_name(line, VIDEO, "mkv") == "n.mkv"
 
 
-def test_audio_is_always_mp3_when_the_site_has_no_audio_only_file():
+def test_original_audio_is_mp3_when_the_site_has_no_audio_only_file():
     from app.core.session import DownloadSession
     session = DownloadSession(None)
     session.info = COMBINED_ONLY
-    assert session.prefer_mp3  # the default
-    session.prefer_mp3 = False
-    assert session._wants_mp3(AUDIO)          # forced: nothing else is predictable
-    assert not session._wants_mp3(VIDEO)
+    assert session.output_audio == "mp3"           # the default
+    session.output_audio = "original"
+    assert session._output_for(AUDIO) == "mp3"     # nothing else is predictable
+    session.output_audio = "opus"
+    assert session._output_for(AUDIO) == "opus"    # an explicit choice is kept
+    assert session._output_for(VIDEO) == "original"
     session.info = SEPARATE
-    assert not session._wants_mp3(AUDIO)      # a real audio stream: the setting rules
-    session.prefer_mp3 = True
-    assert session._wants_mp3(AUDIO)
+    session.output_audio = "original"
+    assert session._output_for(AUDIO) == "original"
+    session.output_video = "mp4"
+    assert session._output_for(VIDEO) == "mp4"
+    session.output_video = "m4a"                   # doesn't suit a video
+    assert session._output_for(VIDEO) == "original"
 
 
 def test_the_mp3_choice_is_saved_with_the_download(tmp_path):
@@ -287,10 +295,115 @@ def test_the_mp3_choice_is_saved_with_the_download(tmp_path):
     from app.infra.settings import Settings
     store = HistoryStore(tmp_path / "h.db")
     record = DownloadRecord("video_link", "T", DownloadRequest(
-        URL, tmp_path, mode=AUDIO, audio_mp3=True))
+        URL, tmp_path, mode=AUDIO, output="mp3"))
     store.save(record)
     assert store.load()[0].request.audio_mp3 is True
+    assert store.load()[0].request.output == "mp3"
+    other = DownloadRecord("video_link", "T", DownloadRequest(
+        URL + "2", tmp_path, mode=VIDEO, output="mkv"))
+    store.save(other)
+    assert sorted(r.request.output for r in store.load()) == ["mkv", "mp3"]
     settings = Settings(tmp_path / "s.json")
     assert settings.audio_mp3 is True  # on unless turned off
     settings.audio_mp3 = False
     assert Settings(tmp_path / "s.json").audio_mp3 is False
+
+
+def test_output_formats_per_type_and_notes():
+    from app.core import output
+    assert output.formats_for(AUDIO) == ("original", "mp3", "m4a", "opus")
+    assert output.formats_for(VIDEO) == ("original", "mp4", "mkv")
+    assert output.default_for(AUDIO) == "mp3" and output.default_for(VIDEO) == "original"
+    assert output.default_for(AUDIO, "bogus") == "mp3"
+    assert output.note(VIDEO, "mp4").startswith("MP4 prefers")
+    assert "1080p" in output.note(VIDEO, "mp4")
+    assert output.note(VIDEO, "original") == ""
+    assert "loses a little" in output.note(AUDIO, "mp3")
+
+
+def test_video_formats_in_the_command(tools, tmp_path):
+    engine = YtDlpEngine(tools)
+
+    def command(**kw):
+        return engine.build_download_command(
+            DownloadRequest(URL, tmp_path, mode=VIDEO, **kw))
+    assert "--merge-output-format" not in command()
+    mp4 = command(output="mp4")
+    assert option(mp4, "--merge-output-format") == "mp4"
+    assert option(mp4, "--remux-video") == "mp4"
+    assert option(mp4, "--format-sort") == "vcodec:h264,res,acodec:aac"
+    capped = command(output="mp4", max_quality=720)
+    assert option(capped, "--format-sort") == "vcodec:h264,res:720,acodec:aac"
+    mkv = command(output="mkv", max_quality=720)
+    assert option(mkv, "--merge-output-format") == "mkv"
+    assert option(mkv, "--format-sort") == "res:720"
+    assert "--audio-format" not in mp4
+    pinned = command(output="mkv", streams=(StreamPin("1", None), StreamPin("2", None)))
+    assert option(pinned, "--remux-video") == "mkv"
+
+
+def test_audio_formats_in_the_command(tools, tmp_path):
+    engine = YtDlpEngine(tools)
+
+    def command(output):
+        return engine.build_download_command(
+            DownloadRequest(URL, tmp_path, mode=AUDIO, output=output))
+    assert "--audio-format" not in command("original")
+    for kind in ("m4a", "opus"):
+        built = command(kind)
+        assert option(built, "--audio-format") == kind
+        assert option(built, "--audio-quality") == "192"
+    assert option(command("mp3"), "--audio-quality") == "0"
+
+
+def test_mp4_estimate_prefers_h264():
+    from app.core.models import FormatInfo, VideoInfo
+    h264 = FormatInfo("1", "mp4", 1080, 30, True, False, 500, vcodec="avc1.640028", acodec="none")
+    vp9 = FormatInfo("2", "webm", 1440, 30, True, False, 900, vcodec="vp09", acodec="none")
+    aac = FormatInfo("3", "m4a", None, None, False, True, 50, vcodec="none", acodec="mp4a.40.2")
+    opus = FormatInfo("4", "webm", None, None, False, True, 40, vcodec="none", acodec="opus")
+    info = VideoInfo("id", "T", None, 10, "site", (h264, vp9, aac, opus))
+    assert estimate_size(info, VIDEO, None) == 900 + 40  # best video, best audio
+    assert estimate_size(info, VIDEO, None, "mp4") == 500 + 50
+    assert estimate_size(info, VIDEO, None, "mkv") == 900 + 40
+
+
+def test_old_saves_know_their_format(tmp_path):
+    import json as _json
+    from app.infra.pending import _output
+    from app.infra.settings import Settings
+    assert _output({"audio_mp3": True}) == "mp3"
+    assert _output({}) == "original"
+    assert _output({"output": "m4a", "audio_mp3": True}) == "m4a"
+    path = tmp_path / "s.json"
+    path.write_text(_json.dumps({"audio_mp3": False}))
+    assert Settings(path).audio_format == "original"
+    path.write_text(_json.dumps({}))
+    assert Settings(path).audio_format == "mp3" and Settings(path).video_format == "original"
+    settings = Settings(path)
+    settings.audio_format = "opus"
+    settings.video_format = "mkv"
+    again = Settings(path)
+    assert (again.audio_format, again.video_format) == ("opus", "mkv")
+    settings.video_format = "bogus"
+    assert Settings(path).video_format == "original"
+
+
+def test_a_stream_that_does_not_fit_the_container_gives_a_clear_error():
+    from app.engine.errors import ErrorKind, classify_download
+    for text in ("ERROR: Could not write header for output file #0",
+                 "Stream #0:0: Video: theora codec not currently supported in container"):
+        assert classify_download(text, text) is ErrorKind.CANT_CONVERT
+    assert "Original" in ErrorKind.CANT_CONVERT.value
+    # it is one video's problem: it never stops the queue
+    from app.core import manager
+    assert "CANT_CONVERT" not in manager._QUEUE_ERRORS | manager._SITE_ERRORS
+
+
+def test_details_show_the_format_and_old_downloads_show_original():
+    from app.core.models import DownloadRecord
+    from app.core.output import label as describe_format
+    old = DownloadRecord("video_link", "T", DownloadRequest(URL, Path("/x")))
+    assert describe_format(old.request.output) == "Original"
+    new = DownloadRecord("video_link", "T", DownloadRequest(URL, Path("/x"), output="mp4"))
+    assert describe_format(new.request.output) == "MP4 (most compatible)"

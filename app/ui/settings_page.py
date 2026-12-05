@@ -2,6 +2,7 @@
 
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from app.core.output import AUDIO_FORMATS, LABELS, VIDEO_FORMATS
 from app.infra.settings import Settings
 from app.ui.dialogs import ChoiceDialog
 from app.ui.downloads_controller import DownloadsController
@@ -56,17 +57,24 @@ class SettingsPage(QWidget):
             "when you close the app. Unfinished ones are always saved."))
         layout.addWidget(history_note)
 
-        self.audio_mp3 = QCheckBox(self.tr("Save audio-only downloads as MP3"))
-        self.audio_mp3.setChecked(settings.audio_mp3)
-        self.audio_mp3.toggled.connect(self._on_audio_mp3)
-        layout.addWidget(self.audio_mp3)
-        audio_note = plain_label("muted")
-        audio_note.setText(self.tr(
-            "Converts the sound to MP3 at the best quality (about 245 kbps), "
-            "which takes a few seconds. When off, the site's own audio format "
-            "is kept (for example .opus from YouTube). Sites with no "
-            "audio-only file always give MP3."))
-        layout.addWidget(audio_note)
+        self.audio_format = Choice()
+        for kind in AUDIO_FORMATS:
+            self.audio_format.addItem(LABELS[kind], kind)
+        self._select(self.audio_format, settings.audio_format)
+        self.audio_format.currentIndexChanged.connect(self._on_audio_format)
+        layout.addLayout(self._row(self.tr("Audio format"), self.audio_format))
+        self.video_format = Choice()
+        for kind in VIDEO_FORMATS:
+            self.video_format.addItem(LABELS[kind], kind)
+        self._select(self.video_format, settings.video_format)
+        self.video_format.currentIndexChanged.connect(self._on_video_format)
+        layout.addLayout(self._row(self.tr("Video format"), self.video_format))
+        format_note = plain_label("muted")
+        format_note.setText(self.tr(
+            "What new downloads are saved as. You can change it for each "
+            "download. Original keeps the site's own format. Sites with no "
+            "audio-only file give MP3 when the audio format is Original."))
+        layout.addWidget(format_note)
 
         advanced = QLabel(self.tr("Advanced"))
         advanced.setObjectName("sectionTitle")
@@ -149,8 +157,11 @@ class SettingsPage(QWidget):
     def _on_auto_retry(self, enabled: bool) -> None:
         self._settings.auto_retry = enabled
 
-    def _on_audio_mp3(self, enabled: bool) -> None:
-        self._settings.audio_mp3 = enabled
+    def _on_audio_format(self) -> None:
+        self._settings.audio_format = self.audio_format.currentData()
+
+    def _on_video_format(self) -> None:
+        self._settings.video_format = self.video_format.currentData()
 
     def _on_keep_history(self, keep: bool) -> None:
         remove = False

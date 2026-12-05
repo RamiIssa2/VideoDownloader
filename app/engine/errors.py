@@ -24,6 +24,8 @@ class ErrorKind(Enum):
                           "get the details again.")
     CANT_RESUME = ("This download can't be resumed. It needs to start again from "
                    "the beginning.")
+    CANT_CONVERT = ("This video can't be saved in that format. Choose Original "
+                    "(or MKV for video).")
     DRM = "This content is copy-protected (DRM) and can't be downloaded."
     PLAYLIST = "This is a playlist link."
     FILE_EXISTS = "A file with this name already exists. Nothing was changed."
@@ -51,6 +53,10 @@ class EngineError(Exception):
 # These match human-readable text, which can change between yt-dlp versions.
 _PATTERNS: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
     (ErrorKind.DRM, ("drm protect", "drm-protect")),
+    (ErrorKind.CANT_CONVERT, ("not currently supported in container",
+                              "could not write header", "remuxing failed",
+                              "postprocessing: conversion failed",
+                              "unable to remux")),
     (ErrorKind.FILE_PROBLEM, ("no space left", "permission denied", "access is denied",
                               "unable to open for writing", "unable to rename",
                               "unable to create directory")),

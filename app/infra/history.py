@@ -26,7 +26,7 @@ _COLUMNS = (
     "source_id", "title", "url", "folder", "name", "mode", "max_quality",
     "connection", "overwrite", "streams", "state", "error_kind", "error_detail",
     "file_path", "downloaded", "total", "total_is_estimate", "size", "created",
-    "finished", "queue_pos", "renamed_from", "audio_mp3",
+    "finished", "queue_pos", "renamed_from", "audio_mp3", "output_format",
     "playlist_id", "playlist_title", "playlist_pos", "playlist_total",
 )
 _CREATE = (
@@ -38,7 +38,8 @@ _CREATE = (
     "total INTEGER, total_is_estimate INTEGER, size INTEGER, created REAL, "
     "finished REAL, queue_pos INTEGER DEFAULT 0, renamed_from TEXT, "
     "audio_mp3 INTEGER DEFAULT 0, playlist_id TEXT, playlist_title TEXT, "
-    "playlist_pos INTEGER DEFAULT 0, playlist_total INTEGER DEFAULT 0)"
+    "playlist_pos INTEGER DEFAULT 0, playlist_total INTEGER DEFAULT 0, "
+    "output_format TEXT)"
 )
 
 
@@ -78,7 +79,8 @@ class HistoryStore:
                                  ("playlist_id", "TEXT"),
                                  ("playlist_title", "TEXT"),
                                  ("playlist_pos", "INTEGER DEFAULT 0"),
-                                 ("playlist_total", "INTEGER DEFAULT 0")):
+                                 ("playlist_total", "INTEGER DEFAULT 0"),
+                                 ("output_format", "TEXT")):
                 if column not in have:
                     db.execute(f"ALTER TABLE downloads ADD COLUMN {column} {kind}")
 
@@ -96,7 +98,7 @@ class HistoryStore:
             None if record.file_path is None else str(record.file_path),
             record.downloaded, record.total, int(record.total_is_estimate),
             record.size, record.created, record.finished, record.queue_pos,
-            record.renamed_from, int(request.audio_mp3),
+            record.renamed_from, int(request.audio_mp3), request.output,
             record.playlist_id, record.playlist_title, record.playlist_pos,
             record.playlist_total,
         )
@@ -158,7 +160,8 @@ def _record(row: sqlite3.Row) -> DownloadRecord:
         overwrite=bool(row["overwrite"]),
         mode=DownloadMode[row["mode"]],
         streams=tuple(StreamPin(str(i), s) for i, s in json.loads(row["streams"])),
-        audio_mp3=bool(row["audio_mp3"]),
+        output=row["output_format"]
+        or ("mp3" if row["audio_mp3"] else "original"),
     )
     return DownloadRecord(
         id=row["id"],

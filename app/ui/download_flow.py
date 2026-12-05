@@ -319,7 +319,10 @@ class DownloadFlowPage(QWidget):
         self._choice = (Path(self.destination.folder.text()), typed or None,
                         self.format_options.mode(),
                         self.format_options.max_quality())
-        self._session.prefer_mp3 = self._settings.audio_mp3
+        if self.format_options.mode() is DownloadMode.AUDIO_ONLY:
+            self._session.output_audio = self.format_options.output()
+        else:
+            self._session.output_video = self.format_options.output()
         job = self._session.begin_check(*self._choice)
         self._show_status(self.tr("Checking the file name..."))
         self.progress.set_busy()
@@ -405,6 +408,8 @@ class DownloadFlowPage(QWidget):
             info = self._session.info
             self.video_title.setText(info.title)
             self.video_details.setText(describe_video(info))
+            self.format_options.set_defaults(self._settings.audio_format,
+                                             self._settings.video_format)
             self.format_options.load(info)
             self.destination.name.setText(sanitize_filename(info.title))
             self._show_status("")

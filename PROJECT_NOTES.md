@@ -171,7 +171,7 @@ Basic logging and tests start in Milestone 1 and grow with each milestone.
 - [x] Audio as MP3 (`audio_mp3.zip`): tests 1-8 pass on my PC (278 tests); committed and pushed (2026-12-03)
 - Dropdown looks, first try (`looks1.zip`): filter panel passed (committed); single-choice lists failed: no hover colour, darker strips at the top and bottom of the list
 - [x] Dropdown looks, second try (`looks2.zip`): tests 1-4 pass on my PC (278 tests); committed and pushed (2026-12-03)
-- [ ] Milestone 6 (playlists): design approved. Step 1 tested and pushed (`playlists1.zip`). Fixes tested and pushed (`playlists2.zip`, `playlists3.zip`); refinements tested and pushed (`playlists5.zip`). Step 2 (header rows) tested and pushed (`playlists6.zip`); its fixes in `playlists7.zip` (tested) and `playlists8.zip` (tested and works after folding and new downloads); look refinements tested and pushed (`playlists9.zip`); fold memory tested and pushed (`playlists10.zip`). Step 3 built in `playlists11.zip`, waiting for my tests. Step 3 after.
+- [x] Milestone 6 (playlists): done and pushed (steps 1-3, markers, groups, per-video options, scroll fixes), 324 tests, 2026-12-05.
 
 Code: `app/main.py`; `app/ui/` (window, download area, shared page flow, `widgets/`, theme, job runner); `app/sites/` (`base.py`, `registry.py`, `pages.py`, `video_link/` and `youtube/`, each with `rules.py` and `page.py`); `app/core/`; `app/engine/`; `app/infra/`; `app/cli.py`; `tests/`.
 
@@ -186,9 +186,9 @@ Dependencies: `requirements.txt` = needed to run the app; `requirements-dev.txt`
 Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
-1. Test `playlists13.zip`; commit and push. Then Milestone 6 is done; next 6F (output formats). Then Claude builds step 3.
-2. Claude builds step 2 (collapsing playlist header rows) and step 3 ("Read exact qualities and size", per-video type/quality, on/off setting for the wait before reading details).
-3. Then 6F (output formats), 7 (log viewer, settings, updates, polish, guide and Help), 8 (packaging).
+1. Milestone 6 (playlists) is DONE: steps 1-3 and all fixes tested and pushed (`playlists13.zip`, 324 tests, 2026-12-05).
+2. 6F output formats: design approved (all 8 points, 2026-12-05); BUILT in `formats1.zip` (331 tests), waiting for my tests (see "Output formats, milestone 6F"). Then Milestone 7.
+3. Then 7 (log viewer, settings, updates, polish, guide and Help), 8 (packaging).
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
 
@@ -483,8 +483,16 @@ The suggested "name (1)" skips a number when a file with that name exists in ANY
 - Filters panel: every item shares the panel's background; the choices under each heading (Website, Status...) are indented a little so the headings stand out; "Keep unfinished downloads visible" is not indented.
 - Not checked in Claude's environment (no real Qt): how it really looks.
 
-### Output formats, milestone 6F (approved 2026-12-03, after playlists)
-Video: Original / mp4 / mkv. Audio: Original / mp3 / m4a / opus. Default Original; a short note says where a conversion loses quality. mp4 from YouTube is mostly a repackaging (no quality loss), but best-quality YouTube streams are VP9/AV1 and some old players dislike them (the alternative is H.264, best up to 1080p).
+### Output formats, milestone 6F (approved 2026-12-05, built in formats1.zip)
+- A "Format" dropdown next to Type: single download (FormatOptions), playlist list (list-wide), and per video in More options ("Same as list", or "Default" when the video's type differs from the list's).
+- Video types: Original / MP4 (most compatible: `-S vcodec:h264,res[:cap],acodec:aac`, merge + remux to mp4; on YouTube up to 1080p; size estimate follows H.264/AAC) / MKV (repackage only). No re-encoding.
+- Audio only: Original / MP3 (best VBR, `--audio-quality 0`) / M4A / Opus (`--audio-quality 192`, repackaged when the source already has that codec, else re-encoded). A short note under the dropdown says where quality is lost.
+- Rule for sources with no separate audio stream (Wikimedia): Original -> MP3 (the format can't be known in advance); an explicit MP3/M4A/Opus choice is honoured.
+- Settings: "Audio format" (default MP3, migrated from the old MP3 checkbox) and "Video format" (default Original) are the starting values of the dropdowns.
+- If a stream doesn't fit the container, that video fails with "This video can't be saved in that format. Choose Original (or MKV for video)." (ErrorKind.CANT_CONVERT); it never stops the queue or other playlist videos. Never switches format silently.
+- Name check, "(1)" rule and same-name warning use the extension of the chosen format. Details popup shows the Format (old downloads: Original).
+- Stored: `DownloadRequest.output` (history column `output_format`, pending.json `output`); old `audio_mp3` still read when `output` is missing. Code: `app/core/output.py`.
+- Real ffmpeg/YouTube can't be verified by Claude's sandbox: my tests decide (one short YouTube video per format, plus the local test server for the failure case).
 
 ### "Start now" (approved and built, fixes5f)
 A download that only waits out the 30 s gap shows "Start now" in place of Pause. Hidden while another download runs, a hold applies or the queue is paused.
@@ -592,6 +600,7 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-12-01 | Approved the (i) Details button right after the name, and cutting long names while keeping a final number |
 | 2026-12-02 | Milestone 5B built; tests 1-11 passed |
 | 2026-12-03 | Approved the 5C design; 5C built and pushed |
+| 2026-12-05 | 6F output formats answered (all agree) and built (formats1.zip, 331 tests) |
 | 2026-12-03 | Milestone 6 design approved (A2 original proposal, pages of 15, D2); step 1 built (playlists1.zip) |
 | 2026-12-03 | Dropdown lists fixed (looks2), tested and pushed; Milestone 6 design proposed |
 | 2026-12-03 | Audio MP3 tested and pushed; dropdown looks built (looks1.zip) |

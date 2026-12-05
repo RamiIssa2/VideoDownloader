@@ -19,6 +19,7 @@ from pathlib import Path
 
 from app.core.filenames import sanitize_filename
 from app.core.formatting import format_size
+from app.core.output import default_for, formats_for, valid_for
 from app.core.selection import available_modes, estimate_size, qualities
 from app.core.models import (
     ConnectionMode,
@@ -92,6 +93,7 @@ class PlaylistChoice:
         # Choices for single videos; a video without one follows the list.
         self._modes: dict[int, DownloadMode] = {}
         self._caps: dict[int, int] = {}              # a height, or BEST
+        self._outputs: dict[int, str] = {}           # a format (core.output)
         self._details: dict[int, tuple[VideoInfo, float]] = {}
         self.set_folder(folder, reset_ticks=True)
 
@@ -255,6 +257,29 @@ class PlaylistChoice:
     def cap_of(self, position: int) -> int | None:
         return self._caps.get(position)
 
+    def set_output(self, position: int, output: str | None) -> None:
+        """A format for this video; None: same as the list."""
+        if output is None:
+            self._outputs.pop(position, None)
+        else:
+            self._outputs[position] = output
+
+    def output_of(self, position: int) -> str | None:
+        return self._outputs.get(position)
+
+    def effective_output(self, position: int, list_mode: DownloadMode,
+                         list_output: str, audio_default: str = "mp3") -> str:
+        """The format this video is saved as: its own choice if it suits its
+        type, else the list's choice when the type is the list's, else the
+        default for its type."""
+        mode = self._modes.get(position, list_mode)
+        own = self._outputs.get(position)
+        if own in formats_for(mode):
+            return own
+        if mode is list_mode:
+            return valid_for(mode, list_output)
+        return default_for(mode, audio_default)
+
     def set_details(self, position: int, info: VideoInfo,
                     read_at: float | None = None) -> None:
         self._details[position] = (info, time.time() if read_at is None else read_at)
@@ -294,8 +319,8 @@ class PlaylistChoice:
 
     def items(
         self, source_id: str, folder: Path, mode: DownloadMode,
-        max_quality: int | None, audio_mp3: bool, connection: ConnectionMode,
-        numbered: bool,
+        max_quality: int | None, output: str, connection: ConnectionMode,
+        numbered: bool, audio_default: str = "mp3",
     ) -> list[PlaylistItem]:
         """The ticked videos in playlist order, ready for the queue. A video
         with its own type or quality uses it; the others use the list's."""
@@ -311,7 +336,8 @@ class PlaylistChoice:
                 source_id=source_id, url=row.entry.url, title=row.entry.title,
                 name=self.file_name(position, numbered), folder=folder,
                 mode=video_mode, max_quality=video_cap,
-                audio_mp3=audio_mp3 and video_mode is DownloadMode.AUDIO_ONLY,
+                output=self.effective_output(position, mode, output,
+                                             audio_default),
                 connection=connection, playlist_id=self.info.playlist_id,
                 playlist_title=self.info.title, position=position, total=total,
                 info=found[0] if found else None,

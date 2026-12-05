@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from app.core.filenames import sanitize_filename
 from app.core.formatting import format_duration
+from app.core.output import LABELS, default_for, formats_for, note, valid_for
 from app.core.models import ConnectionMode, DownloadMode, PlaylistInfo, VideoInfo
 from app.core.naming import name_in_use
 from app.core.messages import error_text
@@ -67,6 +68,7 @@ class RowState:
     expanded: bool = False
     mode: DownloadMode | None = None      # the video's own type (None: the list's)
     cap: int | None = None                # its own quality limit; BEST; None
+    output: str | None = None             # its own format (None: the list's)
     info: VideoInfo | None = None         # details the person asked to read
     info_text: str = ""
     status: str = ""                      # "Reading in 3 s...", an error...
@@ -79,6 +81,7 @@ class _RowWidget(QWidget):
     expanded_changed = Signal(int, bool)
     mode_picked = Signal(int, object)     # a DownloadMode, or None for the list's
     cap_picked = Signal(int, object)      # a height, BEST, or None
+    output_picked = Signal(int, object)   # a format, or None for the list's
     read_clicked = Signal(int)
     read_cancelled = Signal(int)
 
@@ -163,6 +166,9 @@ class _RowWidget(QWidget):
         controls.addWidget(self.cap_label)
         self.cap_box = Choice()
         controls.addWidget(self.cap_box)
+        controls.addWidget(plain_label_text(self.tr("Format")))
+        self.output_box = Choice()
+        controls.addWidget(self.output_box)
         controls.addStretch(1)
         # At the right end, so it stays put when the Quality dropdown hides.
         self.read_link = QPushButton()
@@ -184,6 +190,9 @@ class _RowWidget(QWidget):
 
         self._fill_modes()
         self._fill_caps()
+        self._fill_outputs()
+        self.output_box.currentIndexChanged.connect(
+            lambda _i: self._output_changed())
         self.mode_box.currentIndexChanged.connect(lambda _i: self._mode_changed())
         self.cap_box.currentIndexChanged.connect(lambda _i: self._cap_changed())
         self._apply_state()
@@ -257,6 +266,20 @@ class _RowWidget(QWidget):
         self.cap_box.blockSignals(False)
         self._show_cap()
 
+    def _fill_outputs(self) -> None:
+        state = self._state
+        mode = self._effective_mode()
+        self.output_box.blockSignals(True)
+        self.output_box.clear()
+        # Another type than the list's has no list format to follow.
+        self.output_box.addItem(
+            self.tr("Same as list") if mode is self._list_mode
+            else self.tr("Default"), None)
+        for kind in formats_for(mode):
+            self.output_box.addItem(LABELS[kind], kind)
+        self._select(self.output_box, state.output)
+        self.output_box.blockSignals(False)
+
     @staticmethod
     def _select(box: Choice, data) -> None:
         index = box.findData(data)
@@ -271,17 +294,24 @@ class _RowWidget(QWidget):
         name = self.mode_box.currentData()
         self._state.mode = None if name is None else DownloadMode[name]
         self._state.cap = None      # the heights may differ for another type
+        self._state.output = None   # and so may the formats
         self._fill_caps()
+        self._fill_outputs()
         self.mode_picked.emit(self._position, self._state.mode)
 
     def _cap_changed(self) -> None:
         self._state.cap = self.cap_box.currentData()
         self.cap_picked.emit(self._position, self._state.cap)
 
+    def _output_changed(self) -> None:
+        self._state.output = self.output_box.currentData()
+        self.output_picked.emit(self._position, self._state.output)
+
     def set_list_mode(self, mode: DownloadMode) -> None:
         """The list's type changed: videos on "Same as list" follow it."""
         self._list_mode = mode
         self._show_cap()
+        self._fill_outputs()
         if self._state.info is not None and self._state.mode is None:
             self._fill_caps()
 
@@ -291,6 +321,7 @@ class _RowWidget(QWidget):
         self._state = state
         self._fill_modes()
         self._fill_caps()
+        self._fill_outputs()
         self._apply_state()
         self._show_parts()
 
@@ -371,6 +402,11 @@ class PlaylistPanel(QWidget):
             self.quality.addItem(f"{value}p", value)
         self.quality.setCurrentIndex(QUALITIES.index(DEFAULT_QUALITY))
         form.addRow(self.quality_label, self.quality)
+        self.format = Choice()
+        form.addRow(self.tr("Format"), self.format)
+        self.format_note = plain_label("muted")
+        self.format_note.setWordWrap(True)
+        form.addRow(self.format_note)
         self.names = Choice()
         self.names.addItem(self.tr("Original title"), False)
         self.names.addItem(self.tr("01 - Original title (playlist order)"), True)
@@ -435,6 +471,7 @@ class PlaylistPanel(QWidget):
         self.subfolder.textChanged.connect(lambda _t: self._folder_timer.start())
         self.names.currentIndexChanged.connect(lambda _i: self._naming_changed())
         self.type.currentIndexChanged.connect(self._type_changed)
+        self.format.currentIndexChanged.connect(lambda _i: self._format_changed())
         self.quality.currentIndexChanged.connect(lambda _i: self._refresh_infos())
         self.select_all.clicked.connect(lambda _c=False: self._select("all"))
         self.select_none.clicked.connect(lambda _c=False: self._select("none"))
@@ -442,6 +479,7 @@ class PlaylistPanel(QWidget):
         self.previous.clicked.connect(lambda _c=False: self._turn(-1))
         self.next.clicked.connect(lambda _c=False: self._turn(1))
         self.add_button.clicked.connect(lambda _c=False: self._add())
+        self._fill_formats()
         self.reset()
 
     # ----- showing a playlist -----
@@ -555,10 +593,39 @@ class PlaylistPanel(QWidget):
         return None if self._list_mode() is DownloadMode.AUDIO_ONLY \
             else self.quality.currentData()
 
+    def _list_output(self) -> str:
+        return self.format.currentData() or "original"
+
+    def _fill_formats(self) -> None:
+        """The formats for the list's type: the one chosen before if it still
+        suits, else the default from the settings."""
+        mode = self._list_mode()
+        previous = self.format.currentData()
+        kept = (previous if previous in formats_for(mode)
+                else default_for(mode, self._settings.audio_format)
+                if mode is DownloadMode.AUDIO_ONLY
+                else valid_for(mode, self._settings.video_format))
+        self.format.blockSignals(True)
+        self.format.clear()
+        for kind in formats_for(mode):
+            self.format.addItem(LABELS[kind], kind)
+        self.format.setCurrentIndex(self.format.findData(kept))
+        self.format.blockSignals(False)
+        self._show_format_note()
+
+    def _show_format_note(self) -> None:
+        text = note(self._list_mode(), self._list_output())
+        self.format_note.setText(text)
+        self.format_note.setVisible(bool(text))
+
+    def _format_changed(self) -> None:
+        self._show_format_note()
+
     def _type_changed(self) -> None:
         audio = self.type.currentData() == DownloadMode.AUDIO_ONLY.name
         self.quality.setVisible(not audio)
         self.quality_label.setVisible(not audio)
+        self._fill_formats()
         for widget in self._row_widgets:
             widget.set_list_mode(self._list_mode())
         self._refresh_infos()
@@ -579,6 +646,7 @@ class PlaylistPanel(QWidget):
         return RowState(
             expanded=position in self._expanded,
             mode=choice.mode_of(position), cap=choice.cap_of(position),
+            output=choice.output_of(position),
             info=choice.details_of(position),
             info_text=choice.describe(position, self._list_mode(), self._list_cap()),
             status=status, status_kind=kind)
@@ -590,7 +658,12 @@ class PlaylistPanel(QWidget):
         if self._choice is not None:
             self._choice.set_mode(position, mode)
             self._choice.set_cap(position, None)   # the heights may differ
+            self._choice.set_output(position, None)   # and so may the formats
             self._refresh_infos()
+
+    def _on_output_picked(self, position: int, output) -> None:
+        if self._choice is not None:
+            self._choice.set_output(position, output)
 
     def _on_cap_picked(self, position: int, cap) -> None:
         if self._choice is not None:
@@ -717,6 +790,7 @@ class PlaylistPanel(QWidget):
             widget.expanded_changed.connect(self._on_expanded)
             widget.mode_picked.connect(self._on_mode_picked)
             widget.cap_picked.connect(self._on_cap_picked)
+            widget.output_picked.connect(self._on_output_picked)
             widget.read_clicked.connect(self._on_read_clicked)
             widget.read_cancelled.connect(self._on_read_cancelled)
             widget.position = position
@@ -759,11 +833,16 @@ class PlaylistPanel(QWidget):
         if self._reader is not None:
             self._reader.cancel_all()
         mode = DownloadMode[self.type.currentData()]
+        output = self._list_output()
+        audio_default = self._settings.audio_format
         # Sites other than YouTube may have no audio-only file; then MP3 is
-        # the only format whose name is known in advance.
-        mp3 = self._settings.audio_mp3 or self._source_id != "youtube"
+        # the only audio format whose name is known in advance.
+        if self._source_id != "youtube" and audio_default == "original":
+            audio_default = "mp3"
+            if mode is DownloadMode.AUDIO_ONLY and output == "original":
+                output = "mp3"
         items = choice.items(
             self._source_id, self._playlist_folder(), mode,
-            self.quality.currentData(), mp3, self._connection,
-            bool(self.names.currentData()))
+            self.quality.currentData(), output, self._connection,
+            bool(self.names.currentData()), audio_default)
         self.add_requested.emit(items)

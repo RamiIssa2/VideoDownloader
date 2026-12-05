@@ -39,6 +39,7 @@ class PendingStore:
             "connection": request.connection.name,
             "overwrite": request.overwrite,
             "streams": [[p.format_id, p.size] for p in request.streams],
+            "output": request.output,
             "audio_mp3": request.audio_mp3,
         }
         try:
@@ -77,7 +78,7 @@ class PendingStore:
                 overwrite=data["overwrite"],
                 mode=DownloadMode[data["mode"]],
                 streams=tuple(StreamPin(str(i), s) for i, s in data["streams"]),
-                audio_mp3=data.get("audio_mp3") is True,
+                output=_output(data),
             )
         except FileNotFoundError:
             return None
@@ -92,3 +93,11 @@ class PendingStore:
             self._path.unlink(missing_ok=True)
         except OSError:
             log.warning("The saved download couldn't be removed", exc_info=True)
+
+
+def _output(data: dict) -> str:
+    """The saved format; older files only know whether MP3 was wanted."""
+    value = data.get("output")
+    if isinstance(value, str) and value:
+        return value
+    return "mp3" if data.get("audio_mp3") is True else "original"

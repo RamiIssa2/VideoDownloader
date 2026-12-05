@@ -5,6 +5,8 @@ import logging
 import os
 from pathlib import Path
 
+from app.core.output import AUDIO_FORMATS, VIDEO_FORMATS
+
 log = logging.getLogger(__name__)
 
 
@@ -75,6 +77,28 @@ class Settings:
     @audio_mp3.setter
     def audio_mp3(self, enabled: bool) -> None:
         self._write("audio_mp3", bool(enabled))
+
+    @property
+    def audio_format(self) -> str:
+        """The format audio-only downloads start with. Settings saved by earlier
+        versions only know the MP3 checkbox."""
+        value = self._read().get("audio_format")
+        if value in AUDIO_FORMATS:
+            return value
+        return "mp3" if self.audio_mp3 else "original"
+
+    @audio_format.setter
+    def audio_format(self, value: str) -> None:
+        self._write("audio_format", value if value in AUDIO_FORMATS else "mp3")
+
+    @property
+    def video_format(self) -> str:
+        value = self._read().get("video_format")
+        return value if value in VIDEO_FORMATS else "original"
+
+    @video_format.setter
+    def video_format(self, value: str) -> None:
+        self._write("video_format", value if value in VIDEO_FORMATS else "original")
 
     def _number(self, key: str, default: int, low: int, high: int) -> int:
         value = self._read().get(key)
