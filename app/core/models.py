@@ -75,6 +75,7 @@ class PlaylistItem:
     # the download needn't ask again (see DownloadSession.prefetched).
     info: "VideoInfo | None" = field(default=None, repr=False, compare=False)
     info_read_at: float = 0.0
+    overwrite: bool = False          # replace an existing file once complete
 
 
 @dataclass(frozen=True)

@@ -35,12 +35,15 @@ from app.core.playlist_view import (
     Marker,
     PlaylistChoice,
     PlaylistRow,
+    clashing,
     minutes_text,
     planned_name,
+    resolve_clashes,
 )
 from app.core.selection import available_modes, qualities
 from app.engine.errors import ErrorKind
 from app.infra.settings import Settings
+from app.ui.dialogs import ChoiceDialog
 from app.ui.widgets.choice import Choice
 from app.ui.widgets.common import plain_label
 from app.ui.widgets.elided_label import ElidedLabel
@@ -878,6 +881,22 @@ class PlaylistPanel(QWidget):
 
     # ----- adding -----
 
+    def _ask_clash(self, clashes: int, total: int) -> str | None:
+        """Rename, overwrite or skip the videos that already exist; None to
+        cancel."""
+        dialog = ChoiceDialog(
+            self.window(), self.tr("Files already exist"),
+            self.tr("{} of the {} videos already exist in this folder with the "
+                    "same name and format.").format(clashes, total),
+            self.tr("Rename keeps the old files and adds a number, such as "
+                    "(1), to the new names. Overwrite replaces an old file only "
+                    "after the new one is complete. Skip leaves out the videos "
+                    "that already exist."),
+            [("rename", self.tr("Rename")), ("overwrite", self.tr("Overwrite")),
+             ("skip", self.tr("Skip those"))])
+        dialog.exec()
+        return dialog.choice
+
     def _add(self) -> None:
         choice = self._choice
         if choice is None or choice.selected_count == 0:
@@ -893,4 +912,13 @@ class PlaylistPanel(QWidget):
             self._source_id, self._playlist_folder(), mode,
             self.quality.currentData(), output, self._connection,
             bool(self.names.currentData()), audio_default)
+        clash = clashing(items)
+        if clash:
+            answer = self._ask_clash(len(clash), len(items))
+            if answer is None:
+                return                      # Close: nothing is added
+            items = resolve_clashes(items, answer)
+            if not items:
+                self.message.setText(self.tr("Nothing left to add."))
+                return
         self.add_requested.emit(items)

@@ -701,3 +701,30 @@ def test_the_details_line_names_the_format():
         "(1080p, video with audio)")
     assert describe_details(info, DownloadMode.VIDEO_AUDIO, 1080, "mp4").endswith(
         "video with audio, MP4)")
+
+
+def test_clashing_videos_can_be_renamed_overwritten_or_skipped(world):
+    from app.core.playlist_view import clashing, resolve_clashes
+    folder = world.folder / "L"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "one.mp4").write_bytes(b"x")
+    mp4 = _one(folder, "mp4")
+    mkv = _one(folder, "mkv")                      # same name, another format
+    other = PlaylistItem(**{**mp4.__dict__, "name": "two", "position": 2,
+                            "url": f"{URL}&n=2"})
+    items = [mp4, other]
+    assert [i.position for i in clashing(items)] == [1]
+    assert clashing([mkv]) == []
+    assert [i.position for i in clashing([_one(folder, "original")])] == [1]
+    assert resolve_clashes(items, "rename") == items
+    assert [i.position for i in resolve_clashes(items, "skip")] == [2]
+    over = resolve_clashes(items, "overwrite")
+    assert [i.overwrite for i in over] == [True, False]
+    world.manager.add_playlist(over)
+    assert [r.request.overwrite for r in world.manager.records
+            if r.playlist_pos == 1] == [True]
+
+
+def test_the_quality_list_goes_down_to_144p():
+    from app.core.playlist_view import QUALITIES
+    assert QUALITIES[-2:] == (240, 144)

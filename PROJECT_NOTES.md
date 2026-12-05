@@ -187,7 +187,7 @@ Logs: `logs\app.log`, 1 MB per file plus 5 backups.
 
 ## 8. Next steps
 1. Milestone 6 (playlists) is DONE: steps 1-3 and all fixes tested and pushed (`playlists13.zip`, 324 tests, 2026-12-05).
-2. 6F output formats: design approved (all 8 points, 2026-12-05); BUILT in `formats1.zip` (331 tests), waiting for my tests (see "Output formats, milestone 6F"). Then Milestone 7.
+2. 6F output formats: built and tested (formats1-3 pushed). Last follow-ups in `formats4.zip` (337 tests): clash question when adding playlist videos (Rename / Overwrite / Skip those; Close adds nothing) and 240p/144p in the quality list; waiting for my tests. Then Milestone 7.
 3. Then 7 (log viewer, settings, updates, polish, guide and Help), 8 (packaging).
 
 Pending, not blocking: GitHub Support request to enable private repositories (not confirmed sent).
@@ -496,6 +496,7 @@ The suggested "name (1)" skips a number when a file with that name exists in ANY
 - formats1 results (2026-12-05): 331 tests pass on my PC; checks 1-5, 7-9 pass. Check 1: Audio format showed Original because the migration read my old MP3 checkbox (it had been turned off in an earlier test); I set MP3 by hand. Check 10 (can't-convert failure) not testable by me for now (needs an Ogg/Theora video; unit-tested only).
 - formats1 committed and pushed (2026-12-06). Answers to the open points below: all agreed; built in `formats2.zip` (333 tests): playlist markers/duplicates are format-aware (same extension = clash, Original matches any; `video_status(url, folder, output)`, `name_in_use(folder, name, extension)`, `same_format`); playlist row: length right after the title, marker note under the title, options on two lines, no horizontal scroll bar. A same-name warning for playlist videos still appears when the video starts (then "(1)"), as in the queue design. Check 10 skipped (agreed). Waiting for my formats2 tests.
 - formats2 results (2026-12-06): checks pass. Findings: options lines not aligned and read link needn't be at the right; marked as "Downloaded in another folder" for other formats (old records with unknown format matched everything); a ticked video that clashes starts at once and gets "(1)" with no Rename/Overwrite choice; details text should stay visible when options are closed and name the format. Built in `formats3.zip` (335 tests): grid alignment, read link beside Format, finished files compared by real extension, details line visible when collapsed and with the format. Open questions to me (waiting): (1) one Rename/Overwrite/Skip question before adding playlist videos that clash; (2) add 240p and 144p to the quality list. Not committed yet (formats2).
+- formats3 tests all pass, committed and pushed (2026-12-06). Both questions agreed and built in formats4: `clashing`/`resolve_clashes` in `playlist_view.py`, `PlaylistItem.overwrite`, dialog in the playlist panel; `QUALITIES` now ends 240, 144.
 - (Answered, see above) Open after formats1: (a) playlist, same video again in the same format: pending row shows the name without extension and the file gets "(1)" once it starts; markers and numbering in playlists should be format-aware like the single download; (b) playlist row layout: length next to the title "Title (3:45)", marker note on its own line under the title, no horizontal scroll bar, options rearranged instead of smaller text. Not committed yet.
 - My chat preference: commands as code blocks, one per block, in the full form `.\.venv\Scripts\python.exe -m pytest` (not `python -m pytest`).
 
@@ -605,6 +606,7 @@ Fixed: the first `.gitignore` patterns (e.g. `downloads/`, `tools/`) also matche
 | 2026-12-01 | Approved the (i) Details button right after the name, and cutting long names while keeping a final number |
 | 2026-12-02 | Milestone 5B built; tests 1-11 passed |
 | 2026-12-03 | Approved the 5C design; 5C built and pushed |
+| 2026-12-06 | formats2/3 tested and pushed; formats4 built (clash question, 240p/144p) |
 | 2026-12-05 | 6F output formats answered (all agree) and built (formats1.zip, 331 tests) |
 | 2026-12-03 | Milestone 6 design approved (A2 original proposal, pages of 15, D2); step 1 built (playlists1.zip) |
 | 2026-12-03 | Dropdown lists fixed (looks2), tested and pushed; Milestone 6 design proposed |

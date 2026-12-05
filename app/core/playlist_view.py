@@ -13,13 +13,14 @@ Rules (approved for Milestone 6):
 import math
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 
 from app.core.filenames import sanitize_filename
 from app.core.formatting import format_size
-from app.core.output import LABELS, default_for, formats_for, valid_for
+from app.core.naming import name_in_use
+from app.core.output import LABELS, default_for, extension, formats_for, valid_for
 from app.core.selection import available_modes, estimate_size, qualities
 from app.core.models import (
     ConnectionMode,
@@ -30,7 +31,7 @@ from app.core.models import (
     VideoInfo,
 )
 
-QUALITIES = (2160, 1440, 1080, 720, 480, 360)   # "best available up to"
+QUALITIES = (2160, 1440, 1080, 720, 480, 360, 240, 144)   # "best available up to"
 DEFAULT_QUALITY = 1080
 BIG_LIST = 30    # above this many ticked videos, say how long it takes
 BEST = 0         # a video's own quality choice: the best available
@@ -378,6 +379,26 @@ def describe_details(info: VideoInfo, mode: DownloadMode, cap: int | None,
     parts.append(f"about {format_size(size)} ({what})" if size
                  else f"size unknown ({what})")
     return " · ".join(parts)
+
+
+def clashing(items: list[PlaylistItem]) -> list[PlaylistItem]:
+    """The videos whose file already exists in their folder, with the same name
+    and format (for Original, any extension counts)."""
+    return [i for i in items
+            if name_in_use(i.folder, i.name, extension(i.output))]
+
+
+def resolve_clashes(items: list[PlaylistItem], choice: str) -> list[PlaylistItem]:
+    """Apply the person's choice for the clashing videos: "rename" keeps them
+    (they get a number when they start), "overwrite" marks them to replace the
+    old file, "skip" leaves them out."""
+    clash = {i.position for i in clashing(items)}
+    if choice == "skip":
+        return [i for i in items if i.position not in clash]
+    if choice == "overwrite":
+        return [replace(i, overwrite=True) if i.position in clash else i
+                for i in items]
+    return list(items)
 
 
 def minutes_text(count: int, gap_seconds: int) -> str | None:
