@@ -19,7 +19,7 @@ from pathlib import Path
 
 from app.core.filenames import sanitize_filename
 from app.core.formatting import format_size
-from app.core.output import default_for, formats_for, valid_for
+from app.core.output import LABELS, default_for, formats_for, valid_for
 from app.core.selection import available_modes, estimate_size, qualities
 from app.core.models import (
     ConnectionMode,
@@ -307,13 +307,16 @@ class PlaylistChoice:
         return mode, (None if mode is DownloadMode.AUDIO_ONLY else cap)
 
     def describe(self, position: int, list_mode: DownloadMode,
-                 list_cap: int | None) -> str:
+                 list_cap: int | None, list_output: str = "original",
+                 audio_default: str = "mp3") -> str:
         """What was read about the video, for the line under its options."""
         info = self.details_of(position)
         if info is None:
             return ""
         mode, cap = self.effective(position, list_mode, list_cap)
-        return describe_details(info, mode, cap)
+        output = self.effective_output(position, list_mode, list_output,
+                                       audio_default)
+        return describe_details(info, mode, cap, output)
 
     # ----- what to add -----
 
@@ -357,15 +360,19 @@ def effective_quality(info: VideoInfo, mode: DownloadMode,
     return next((h for h in heights if h <= cap), heights[-1])
 
 
-def describe_details(info: VideoInfo, mode: DownloadMode, cap: int | None) -> str:
-    """"Qualities: 1080p, 720p · about 85.0 MiB (1080p, video with audio)"."""
+def describe_details(info: VideoInfo, mode: DownloadMode, cap: int | None,
+                     output: str = "original") -> str:
+    """"Qualities: 1080p, 720p · about 85.0 MiB (1080p, video with audio, MP4)".
+    The format is named when it isn't Original."""
     heights = qualities(info, mode)
     parts = []
     if heights:
         parts.append("Qualities: " + ", ".join(f"{h}p" for h in heights))
-    size = estimate_size(info, mode, effective_quality(info, mode, cap))
+    size = estimate_size(info, mode, effective_quality(info, mode, cap), output)
     chosen = effective_quality(info, mode, cap)
     what = mode.value if chosen is None else f"{chosen}p, {mode.value}"
+    if output != "original":
+        what += f", {LABELS[output].split(' (')[0]}"
     if not heights and not size:
         return "This website gives no quality or size details for this video."
     parts.append(f"about {format_size(size)} ({what})" if size

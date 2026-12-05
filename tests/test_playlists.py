@@ -632,3 +632,72 @@ def test_the_wait_before_reading_is_a_setting_that_starts_on(tmp_path):
     assert settings.details_wait is True
     settings.details_wait = False
     assert Settings(tmp_path / "s.json").details_wait is False
+
+
+def test_a_clash_needs_the_same_format(world, tmp_path):
+    from app.core.models import RecordState
+    from app.core.naming import name_in_use
+    from app.core.output import extension, same_format
+    folder = world.folder / "L"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "one.mp4").write_bytes(b"x")
+    assert name_in_use(folder, "one") and name_in_use(folder, "one", None)
+    assert name_in_use(folder, "one", "mp4") and name_in_use(folder, "ONE", "MP4")
+    assert not name_in_use(folder, "one", "mkv")
+    assert extension("mkv") == "mkv" and extension("original") is None
+    assert same_format("mp4", "mp4") and not same_format("mp4", "mkv")
+    assert same_format("original", "mkv") and same_format(None, "mp3")
+
+    world.manager.add_playlist([_one(folder, "mp4")])
+    record = world.manager.records[0]
+    record.state, record.file_path = RecordState.COMPLETE, folder / "one.mp4"
+    link = f"{URL}&n=1"
+    assert world.manager.video_status(link, folder, "mp4") == "done"
+    assert world.manager.video_status(link, folder, "mkv") is None
+    assert world.manager.video_status(link, folder, "original") == "done"
+    assert world.manager.video_status(link, folder) == "done"
+
+
+def test_the_same_video_in_another_format_may_wait_in_the_same_folder(world):
+    folder = world.folder / "L"
+    assert world.manager.add_playlist([_one(folder, "mp4")]) == (1, 0)
+    assert world.manager.add_playlist([_one(folder, "mp4")]) == (0, 1)
+    assert world.manager.add_playlist([_one(folder, "mkv")]) == (1, 0)
+    assert world.manager.video_status(f"{URL}&n=1", folder, "mp4") == "list"
+    assert world.manager.video_status(f"{URL}&n=1", folder, "opus") is None
+
+
+def _one(folder, output):
+    return PlaylistItem(
+        source_id="youtube", url=f"{URL}&n=1", title="T1", name="one",
+        folder=folder, mode=DownloadMode.VIDEO_AUDIO, max_quality=720,
+        output=output, connection=ConnectionMode.DIRECT, playlist_id="p",
+        playlist_title="My list", position=1, total=1)
+
+
+def test_a_finished_file_counts_by_its_real_extension(world):
+    from app.core.models import RecordState
+    folder, other = world.folder / "L", world.folder / "M"
+    other.mkdir(parents=True, exist_ok=True)
+    # an old download (format unknown) whose file turned out to be .webm
+    world.manager.add_playlist([_one(other, "original")])
+    record = world.manager.records[0]
+    file = other / "one.webm"
+    file.write_bytes(b"x")
+    record.state, record.file_path = RecordState.COMPLETE, file
+    link = f"{URL}&n=1"
+    assert world.manager.video_status(link, folder, "mkv") is None
+    assert world.manager.video_status(link, folder, "webm") == "elsewhere"
+    assert world.manager.video_status(link, folder, "original") == "elsewhere"
+
+
+def test_the_details_line_names_the_format():
+    from app.core.models import FormatInfo, VideoInfo
+    from app.core.playlist_view import describe_details
+    f = FormatInfo("1", "mp4", 1080, 30, True, False, 500, vcodec="avc1", acodec="none")
+    a = FormatInfo("3", "m4a", None, None, False, True, 50, vcodec="none", acodec="mp4a")
+    info = VideoInfo("i", "T", None, 10, "site", (f, a))
+    assert describe_details(info, DownloadMode.VIDEO_AUDIO, 1080).endswith(
+        "(1080p, video with audio)")
+    assert describe_details(info, DownloadMode.VIDEO_AUDIO, 1080, "mp4").endswith(
+        "video with audio, MP4)")

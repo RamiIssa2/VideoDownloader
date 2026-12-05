@@ -54,6 +54,18 @@ def resolve(mode: DownloadMode, output: str | None, info: VideoInfo | None) -> s
     return output
 
 
+def same_format(a: str | None, b: str | None) -> bool:
+    """Could two downloads end up as the same file? Original may become
+    anything, so it matches every format."""
+    a, b = a or ORIGINAL, b or ORIGINAL
+    return a == b or ORIGINAL in (a, b)
+
+
+def extension(output: str | None) -> str | None:
+    """The file extension a format gives; None for Original (not known)."""
+    return output if output and output != ORIGINAL else None
+
+
 def note(mode: DownloadMode, output: str) -> str:
     """A short note about what the choice does to quality; "" if nothing."""
     if mode is DownloadMode.AUDIO_ONLY:

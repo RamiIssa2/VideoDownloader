@@ -89,7 +89,8 @@ class DownloadFlowPage(QWidget):
         self._choice: tuple | None = None  # folder, name, type, quality
         # Set by the window: what the Downloads list knows about a video link
         # in a folder ("list", "done" or None), and about a playlist.
-        self.video_status: Callable[[str, Path], str | None] = lambda url, folder: None
+        self.video_status: Callable[[str, Path, str | None], str | None] = (
+            lambda url, folder, output=None: None)
         self.playlist_seen: Callable[[PlaylistInfo], set[str] | None] = lambda info: None
         self._playlist: PlaylistInfo | None = None
 

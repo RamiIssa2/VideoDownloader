@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
+from app.core.output import extension, same_format
 from app.core.naming import name_in_use, numbered_name, without_number
 from app.core.models import (
     ConnectionMode,
@@ -330,7 +331,8 @@ class DownloadManager:
             b.expanduser().resolve()).casefold()
 
     def find_duplicate(self, url: str, mode: DownloadMode,
-                       max_quality: int | None, folder: Path) -> DownloadRecord | None:
+                       max_quality: int | None, folder: Path,
+                       output: str | None = None) -> DownloadRecord | None:
         """An unfinished download of the same link, type and quality in this
         folder. (Two of them would share partial files.)"""
         if mode is DownloadMode.AUDIO_ONLY:
@@ -341,6 +343,7 @@ class DownloadManager:
                        else request.max_quality)
             if (record.is_unfinished and request.url.strip() == url.strip()
                     and request.mode is mode and quality == max_quality
+                    and (output is None or same_format(request.output, output))
                     and self._same_folder(request.folder, folder)):
                 return record
         return None
@@ -368,8 +371,9 @@ class DownloadManager:
         # the list shows newest first, also after reopening.
         for item in reversed(items):
             if self.find_duplicate(item.url, item.mode, item.max_quality,
-                                   item.folder) is not None or any(
+                                   item.folder, item.output) is not None or any(
                     r.request.url == item.url and r.request.mode is item.mode
+                    and same_format(r.request.output, item.output)
                     and self._same_folder(r.request.folder, item.folder)
                     for r in created):
                 continue
@@ -395,22 +399,33 @@ class DownloadManager:
             self._enqueue(record)
         return len(created), len(items) - len(created)
 
-    def video_status(self, url: str, folder: Path) -> str | None:
+    def video_status(self, url: str, folder: Path,
+                     output: str | None = None) -> str | None:
         """What the list knows about a video link, for this folder: "list" if it
         is waiting or running here; "done" if it finished here and its file is
         still there; "elsewhere" if it finished only in another folder; None
-        if nothing is known (including a finished file that was deleted)."""
+        if nothing is known (including a finished file that was deleted).
+        With a format given, a download in another format is a different file
+        and counts for nothing (Original matches every format)."""
         found = None
         for record in self.records:
             if record.request.url.strip() != url.strip():
                 continue
             here = self._same_folder(record.request.folder, folder)
             if record.is_unfinished:
-                if here:
+                if here and (output is None
+                             or same_format(record.request.output, output)):
                     return "list"
                 continue
             if record.file_path is None or not Path(record.file_path).exists():
                 continue                       # the file is gone: it counts for nothing
+            # A finished file has its real extension: another format is another
+            # file. Original matches any.
+            wanted = extension(output)
+            if (wanted is not None
+                    and Path(record.file_path).suffix.lstrip(".").casefold()
+                    != wanted.casefold()):
+                continue
             if here:
                 found = "done"
             else:

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -25,6 +26,7 @@ from app.core.formatting import format_duration
 from app.core.output import LABELS, default_for, formats_for, note, valid_for
 from app.core.models import ConnectionMode, DownloadMode, PlaylistInfo, VideoInfo
 from app.core.naming import name_in_use
+from app.core.output import extension
 from app.core.messages import error_text
 from app.core.playlist_view import (
     BEST,
@@ -115,15 +117,18 @@ class _RowWidget(QWidget):
             if self.box.isEnabled() else None)
         line.addWidget(self.title, 1)
         if entry.duration_seconds:
-            length = plain_label("muted")
-            length.setText(format_duration(entry.duration_seconds))
-            line.addWidget(length)
+            # Right after the title, and never cut off.
+            self.title.set_suffix(f"({format_duration(entry.duration_seconds)})")
+        outer.addLayout(line)
         if row.note:
+            # Under the title, so a long note never pushes the row wider.
             note = plain_label("warning" if row.marker is Marker.IN_LIST
                                or entry.unavailable else "muted")
             note.setText(row.note)
-            line.addWidget(note)
-        outer.addLayout(line)
+            note_row = QHBoxLayout()
+            note_row.setContentsMargins(70, 0, 0, 0)
+            note_row.addWidget(note, 1)
+            outer.addLayout(note_row)
         self.name = QLineEdit(name)
         self.name.setPlaceholderText(entry.title)
         self.name.editingFinished.connect(
@@ -139,6 +144,15 @@ class _RowWidget(QWidget):
         self._name_row = QWidget()
         self._name_row.setLayout(name_row)
         outer.addWidget(self._name_row)
+        # What was read about the video stays visible when the options are closed.
+        self.info_label = plain_label("muted")
+        self.info_label.setWordWrap(True)
+        info_row = QHBoxLayout()
+        info_row.setContentsMargins(70, 0, 0, 0)
+        info_row.addWidget(self.info_label, 1)
+        self._info_row = QWidget()
+        self._info_row.setLayout(info_row)
+        outer.addWidget(self._info_row)
 
         # More options: closed by default.
         self.more = QPushButton()
@@ -157,35 +171,39 @@ class _RowWidget(QWidget):
         options = QVBoxLayout(self._options)
         options.setContentsMargins(70, 0, 0, 4)
         options.setSpacing(4)
-        controls = QHBoxLayout()
-        controls.setSpacing(8)
-        controls.addWidget(plain_label_text(self.tr("Type")))
+        # A grid keeps the dropdowns of the two lines under each other.
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(6)
+        grid.addWidget(plain_label_text(self.tr("Type")), 0, 0)
         self.mode_box = Choice()
-        controls.addWidget(self.mode_box)
+        grid.addWidget(self.mode_box, 0, 1)
         self.cap_label = plain_label_text(self.tr("Quality"))
-        controls.addWidget(self.cap_label)
+        grid.addWidget(self.cap_label, 0, 2)
         self.cap_box = Choice()
-        controls.addWidget(self.cap_box)
-        controls.addWidget(plain_label_text(self.tr("Format")))
+        grid.addWidget(self.cap_box, 0, 3)
+        grid.addWidget(plain_label_text(self.tr("Format")), 1, 0)
         self.output_box = Choice()
-        controls.addWidget(self.output_box)
-        controls.addStretch(1)
-        # At the right end, so it stays put when the Quality dropdown hides.
+        grid.addWidget(self.output_box, 1, 1)
+        links = QHBoxLayout()
+        links.setSpacing(8)
         self.read_link = QPushButton()
         self.read_link.setObjectName("quiet")
         self.read_link.clicked.connect(
             lambda _c=False: self.read_clicked.emit(self._position))
-        controls.addWidget(self.read_link)
+        links.addWidget(self.read_link)
         self.cancel_link = QPushButton(self.tr("Cancel"))
         self.cancel_link.setObjectName("quiet")
         self.cancel_link.clicked.connect(
             lambda _c=False: self.read_cancelled.emit(self._position))
-        controls.addWidget(self.cancel_link)
+        links.addWidget(self.cancel_link)
+        links.addStretch(1)
+        grid.addLayout(links, 1, 2, 1, 2)
+        grid.setColumnStretch(4, 1)
+        controls = grid
         options.addLayout(controls)
         self.status_label = plain_label("muted")
         options.addWidget(self.status_label)
-        self.info_label = plain_label("muted")
-        options.addWidget(self.info_label)
         outer.addWidget(self._options)
 
         self._fill_modes()
@@ -204,6 +222,7 @@ class _RowWidget(QWidget):
         on = self.box.isChecked() and self._selectable
         self._name_row.setVisible(on)
         self._more_row.setVisible(on)
+        self._info_row.setVisible(on and bool(self._state.info_text))
         self._options.setVisible(on and self._state.expanded)
         self.more.setText(self.tr("▾ Fewer options") if self._state.expanded
                           else self.tr("▸ More options"))
@@ -328,7 +347,7 @@ class _RowWidget(QWidget):
     def set_info_text(self, text: str) -> None:
         self._state.info_text = text
         self.info_label.setText(text)
-        self.info_label.setVisible(bool(text))
+        self._show_parts()
 
     def _apply_state(self) -> None:
         state = self._state
@@ -346,7 +365,6 @@ class _RowWidget(QWidget):
         style.polish(self.status_label)
         self.status_label.setVisible(bool(state.status))
         self.info_label.setText(state.info_text)
-        self.info_label.setVisible(bool(state.info_text))
 
 
 class PlaylistPanel(QWidget):
@@ -429,6 +447,8 @@ class PlaylistPanel(QWidget):
         self.scroll = QScrollArea()
         self.scroll.setObjectName("playlistList")
         self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setFixedHeight(LIST_HEIGHT)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._rows = QWidget()
@@ -509,7 +529,7 @@ class PlaylistPanel(QWidget):
 
     def show_playlist(
         self, info: PlaylistInfo, source_id: str, connection: ConnectionMode,
-        video_status: Callable[[str, Path], str | None],
+        video_status: Callable[[str, Path, str | None], str | None],
         seen: Callable[[PlaylistInfo], set[str] | None],
     ) -> None:
         self._forget_reads()
@@ -539,12 +559,13 @@ class PlaylistPanel(QWidget):
         return Path(self.folder.text()) / name
 
     def _marker(self, entry, folder: Path) -> Marker | None:
-        status = self._video_status(entry.url, folder)
+        output = self._entry_output(entry)
+        status = self._video_status(entry.url, folder, output)
         if status == "list":
             return Marker.IN_LIST
         if status == "done":
             return Marker.DOWNLOADED
-        if name_in_use(folder, self._planned_name(entry)):
+        if name_in_use(folder, self._planned_name(entry), extension(output)):
             return Marker.FILE
         if status == "elsewhere":
             return Marker.ELSEWHERE
@@ -552,6 +573,27 @@ class PlaylistPanel(QWidget):
                 and entry.video_id not in self._known):
             return Marker.NEW
         return None
+
+    def _output_choices(self) -> tuple[str, str]:
+        """The list's format and the audio default, as the videos use them.
+        Sites other than YouTube may have no audio-only file; then MP3 is the
+        only audio format whose name is known in advance."""
+        output = self._list_output()
+        audio_default = self._settings.audio_format
+        if self._source_id != "youtube" and audio_default == "original":
+            audio_default = "mp3"
+            if (self._list_mode() is DownloadMode.AUDIO_ONLY
+                    and output == "original"):
+                output = "mp3"
+        return output, audio_default
+
+    def _entry_output(self, entry) -> str:
+        """The format this video would be saved as with the current choices."""
+        output, audio_default = self._output_choices()
+        if self._choice is None:
+            return output
+        return self._choice.effective_output(
+            entry.position, self._list_mode(), output, audio_default)
 
     def _planned_name(self, entry) -> str:
         """The name this video would be saved under now (numbered if chosen,
@@ -620,6 +662,13 @@ class PlaylistPanel(QWidget):
 
     def _format_changed(self) -> None:
         self._show_format_note()
+        self._markers_changed()
+
+    def _markers_changed(self) -> None:
+        """The format decides which files count as the same: look again."""
+        if self._choice is not None:
+            self._choice.set_folder(self._playlist_folder())
+            self._render()
 
     def _type_changed(self) -> None:
         audio = self.type.currentData() == DownloadMode.AUDIO_ONLY.name
@@ -629,14 +678,14 @@ class PlaylistPanel(QWidget):
         for widget in self._row_widgets:
             widget.set_list_mode(self._list_mode())
         self._refresh_infos()
+        self._markers_changed()
 
     def _refresh_infos(self) -> None:
         """The size line of each row depends on the list's type and quality."""
         if self._choice is None:
             return
         for widget in self._row_widgets:
-            widget.set_info_text(self._choice.describe(
-                widget.position, self._list_mode(), self._list_cap()))
+            widget.set_info_text(self._describe(widget.position))
 
     # ----- one video's options and "Read exact qualities and size" -----
 
@@ -648,7 +697,7 @@ class PlaylistPanel(QWidget):
             mode=choice.mode_of(position), cap=choice.cap_of(position),
             output=choice.output_of(position),
             info=choice.details_of(position),
-            info_text=choice.describe(position, self._list_mode(), self._list_cap()),
+            info_text=self._describe(position),
             status=status, status_kind=kind)
 
     def _on_expanded(self, position: int, open_: bool) -> None:
@@ -661,9 +710,15 @@ class PlaylistPanel(QWidget):
             self._choice.set_output(position, None)   # and so may the formats
             self._refresh_infos()
 
+    def _describe(self, position: int) -> str:
+        output, audio_default = self._output_choices()
+        return self._choice.describe(position, self._list_mode(), self._list_cap(),
+                                     output, audio_default)
+
     def _on_output_picked(self, position: int, output) -> None:
         if self._choice is not None:
             self._choice.set_output(position, output)
+            self._refresh_infos()
 
     def _on_cap_picked(self, position: int, cap) -> None:
         if self._choice is not None:
@@ -833,14 +888,7 @@ class PlaylistPanel(QWidget):
         if self._reader is not None:
             self._reader.cancel_all()
         mode = DownloadMode[self.type.currentData()]
-        output = self._list_output()
-        audio_default = self._settings.audio_format
-        # Sites other than YouTube may have no audio-only file; then MP3 is
-        # the only audio format whose name is known in advance.
-        if self._source_id != "youtube" and audio_default == "original":
-            audio_default = "mp3"
-            if mode is DownloadMode.AUDIO_ONLY and output == "original":
-                output = "mp3"
+        output, audio_default = self._output_choices()
         items = choice.items(
             self._source_id, self._playlist_folder(), mode,
             self.quality.currentData(), output, self._connection,
