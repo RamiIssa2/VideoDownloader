@@ -9,7 +9,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
-    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -20,6 +19,7 @@ from app.infra.settings import Settings
 from app.sites.base import Source
 from app.sites.pages import PAGE_CLASSES
 from app.sites.registry import SOURCES, get_source
+from app.ui.download_flow import Stage
 from app.ui.widgets.choice import Choice
 
 _TIP_MILLISECONDS = 5000
@@ -65,13 +65,17 @@ class DownloadArea(QWidget):
         row.addStretch(1)
         layout.addLayout(row)
 
-        self._stack = QStackedWidget()
+        # Only the shown page is in the layout's size: hidden widgets don't count,
+        # so a tall page never leaves a scroll bar on a short one.
+        self._stack = QWidget()
+        self._stack_layout = QVBoxLayout(self._stack)
+        self._stack_layout.setContentsMargins(0, 0, 14, 0)
         # If the page is taller than the window, it scrolls instead of squeezing.
         scroll = QScrollArea()
+        self._scroll = scroll
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         # Space on the right, so nothing touches the scroll bar.
-        self._stack.setContentsMargins(0, 0, 14, 0)
         scroll.setWidget(self._stack)
         layout.addWidget(scroll, 1)
 
@@ -90,7 +94,8 @@ class DownloadArea(QWidget):
                 lambda items, page=page:
                     self.playlist_requested.emit(page, items))
             self.pages[source.id] = page
-            self._stack.addWidget(page)
+            self._stack_layout.addWidget(page)
+            page.setVisible(False)
             self.selector.addItem(source.name, source.id)
 
         # Floating pointer under the dropdown, drawn above the page.
@@ -111,11 +116,19 @@ class DownloadArea(QWidget):
 
     def open(self) -> None:
         """The screen is about to be shown."""
-        self._current_page().activated()
+        page = self._current_page()
+        page.activated()
+        if page.stage is Stage.LINK:
+            # Nothing to scroll to: show the top (the link), not an old position.
+            self._scroll.verticalScrollBar().setValue(0)
 
     def _show_source(self, source_id: str) -> None:
         page = self.pages[source_id]
-        self._stack.setCurrentWidget(page)
+        for other in self.pages.values():
+            other.setVisible(other is page)
+        # Each source starts at the top, not where the other one was scrolled.
+        self._scroll.verticalScrollBar().setValue(0)
+        QTimer.singleShot(0, lambda: self._scroll.verticalScrollBar().setValue(0))
         page.activated()
         self._update_lock()
 

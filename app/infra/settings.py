@@ -101,6 +101,16 @@ class Settings:
         self._write("playlist_page_size", int(count))
 
     @property
+    def details_wait(self) -> bool:
+        """Wait a few seconds between reading videos' details (default: yes)."""
+        value = self._read().get("details_wait")
+        return value if isinstance(value, bool) else True
+
+    @details_wait.setter
+    def details_wait(self, enabled: bool) -> None:
+        self._write("details_wait", bool(enabled))
+
+    @property
     def folded_groups(self) -> list[int]:
         """The playlist groups folded in the Downloads list (by their key)."""
         value = self._read().get("folded_groups")

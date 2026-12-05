@@ -87,6 +87,20 @@ class SettingsPage(QWidget):
         layout.addWidget(self.gap_warning)
         self._update_gap_warning()
 
+        self.details_wait = QCheckBox(self.tr(
+            "Wait a few seconds between reading videos' details"))
+        self.details_wait.setChecked(settings.details_wait)
+        self.details_wait.toggled.connect(self._on_details_wait)
+        layout.addWidget(self.details_wait)
+        self.details_warning = ShortWarning(
+            self.tr("Reading many videos quickly makes a temporary block more likely."),
+            self.tr("In a playlist, \"Read exact qualities and size\" asks the "
+                    "website about one video. With this on, the app waits 5 "
+                    "seconds after one read before the next one starts. Turn it "
+                    "off only if you read a few videos at a time."))
+        layout.addWidget(self.details_warning)
+        self.details_warning.setVisible(not settings.details_wait)
+
         self.page_size = Choice()
         for count in PAGE_CHOICES:
             self.page_size.addItem(str(count), count)
@@ -124,6 +138,10 @@ class SettingsPage(QWidget):
 
     def _update_gap_warning(self) -> None:
         self.gap_warning.setVisible(self.gap.currentData() < 30)
+
+    def _on_details_wait(self, enabled: bool) -> None:
+        self._settings.details_wait = enabled
+        self.details_warning.setVisible(not enabled)
 
     def _on_page_size(self) -> None:
         self._settings.playlist_page_size = self.page_size.currentData()

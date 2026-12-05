@@ -71,6 +71,10 @@ class PlaylistItem:
     playlist_title: str
     position: int
     total: int
+    # Details the person asked to read for this video, kept in memory only so
+    # the download needn't ask again (see DownloadSession.prefetched).
+    info: "VideoInfo | None" = field(default=None, repr=False, compare=False)
+    info_read_at: float = 0.0
 
 
 @dataclass(frozen=True)

@@ -32,6 +32,9 @@ log = logging.getLogger(__name__)
 
 # Older details are not reused: media URLs expire.
 INFO_MAX_AGE_SECONDS = 30 * 60
+# Details the person asked to read in a playlist are used when the video's turn
+# comes, if they are not older than this.
+PREFETCH_MAX_AGE_SECONDS = 60 * 60
 
 
 class State(Enum):
@@ -93,6 +96,7 @@ class DownloadSession:
         self._cancel_requested = False
         self._fetch_details: tuple[str, ConnectionMode] | None = None
         self._fetched_at = 0.0
+        self._prefetched: tuple[str, float] | None = None
         self.state = State.IDLE
         self.info: VideoInfo | None = None
         self.request: DownloadRequest | None = None
@@ -136,6 +140,18 @@ class DownloadSession:
         stop = self._stop
         self.state = State.FETCHING
         return job
+
+    def read_other(self, url: str, connection: ConnectionMode, stop=None) -> VideoInfo:
+        """Read another video's details with this site's options. Changes
+        nothing in this session (used by the playlist list)."""
+        return self._engine.get_video_info(
+            url, connection, stop=stop, extra_args=self._extra_args)
+
+    def set_prefetched(self, info: VideoInfo, age_seconds: float) -> None:
+        """Details read age_seconds ago, to use instead of reading them at the
+        video's turn. Kept in memory only."""
+        self._prefetched = ((info.raw_json, self._clock() - max(0.0, age_seconds))
+                            if info.raw_json else None)
 
     def invalidate(self) -> None:
         """The link or connection changed, so the details no longer apply."""
@@ -265,7 +281,12 @@ class DownloadSession:
         # A download that never got as far as choosing streams (it waited in
         # the queue) reads its details first, like a new one, so that its size
         # and percentage are known from the start.
-        return self._download_job(None, on_progress, on_status, resume=True,
+        details = None
+        prefetched, self._prefetched = self._prefetched, None  # used only once
+        if (prefetched is not None and not self.request.streams
+                and self._clock() - prefetched[1] < PREFETCH_MAX_AGE_SECONDS):
+            details = prefetched[0]
+        return self._download_job(details, on_progress, on_status, resume=True,
                                   read_first=not self.request.streams)
 
     def begin_again(

@@ -2,9 +2,10 @@
 "Add to downloads". The choices themselves live in core/playlist_view.py."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QFileDialog,
@@ -21,9 +22,11 @@ from PySide6.QtWidgets import (
 
 from app.core.filenames import sanitize_filename
 from app.core.formatting import format_duration
-from app.core.models import ConnectionMode, DownloadMode, PlaylistInfo
+from app.core.models import ConnectionMode, DownloadMode, PlaylistInfo, VideoInfo
 from app.core.naming import name_in_use
+from app.core.messages import error_text
 from app.core.playlist_view import (
+    BEST,
     DEFAULT_QUALITY,
     QUALITIES,
     Marker,
@@ -32,22 +35,62 @@ from app.core.playlist_view import (
     minutes_text,
     planned_name,
 )
+from app.core.selection import available_modes, qualities
+from app.engine.errors import ErrorKind
 from app.infra.settings import Settings
 from app.ui.widgets.choice import Choice
 from app.ui.widgets.common import plain_label
 from app.ui.widgets.elided_label import ElidedLabel
 
+# Problems of one video: it is unticked, and other reads go on.
+_VIDEO_PROBLEMS = (ErrorKind.AGE_RESTRICTED, ErrorKind.PRIVATE, ErrorKind.MEMBERS_ONLY,
+                   ErrorKind.UNAVAILABLE)
+
 LIST_HEIGHT = 360   # the list keeps this size for short and long playlists
+
+_MODE_TEXT = {
+    DownloadMode.VIDEO_AUDIO: "Video with audio",
+    DownloadMode.AUDIO_ONLY: "Audio only",
+    DownloadMode.VIDEO_ONLY: "Video without audio",
+}
+
+
+def plain_label_text(text: str) -> QLabel:
+    label = plain_label()
+    label.setText(text)
+    return label
+
+
+@dataclass
+class RowState:
+    """What a row shows besides the video itself: set by the panel."""
+    expanded: bool = False
+    mode: DownloadMode | None = None      # the video's own type (None: the list's)
+    cap: int | None = None                # its own quality limit; BEST; None
+    info: VideoInfo | None = None         # details the person asked to read
+    info_text: str = ""
+    status: str = ""                      # "Reading in 3 s...", an error...
+    status_kind: str = ""                 # "", "wait", "read" or "error"
 
 
 class _RowWidget(QWidget):
     ticked = Signal(int, bool)
     renamed = Signal(int, str)
+    expanded_changed = Signal(int, bool)
+    mode_picked = Signal(int, object)     # a DownloadMode, or None for the list's
+    cap_picked = Signal(int, object)      # a height, BEST, or None
+    read_clicked = Signal(int)
+    read_cancelled = Signal(int)
 
-    def __init__(self, row: PlaylistRow, ticked: bool, name: str) -> None:
+    def __init__(self, row: PlaylistRow, ticked: bool, name: str,
+                 state: RowState, list_mode: DownloadMode) -> None:
         super().__init__()
         entry = row.entry
         self._position = entry.position
+        self.position = entry.position
+        self._state = state
+        self._list_mode = list_mode
+        self._selectable = row.selectable
         outer = QVBoxLayout(self)
         outer.setContentsMargins(8, 4, 8, 4)
         outer.setSpacing(2)
@@ -93,15 +136,186 @@ class _RowWidget(QWidget):
         self._name_row = QWidget()
         self._name_row.setLayout(name_row)
         outer.addWidget(self._name_row)
-        self._name_row.setVisible(ticked and row.selectable)
+
+        # More options: closed by default.
+        self.more = QPushButton()
+        self.more.setObjectName("moreLink")
+        self.more.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.more.clicked.connect(lambda _c=False: self._toggle_more())
+        more_row = QHBoxLayout()
+        more_row.setContentsMargins(70, 0, 0, 0)
+        more_row.addWidget(self.more)
+        more_row.addStretch(1)
+        self._more_row = QWidget()
+        self._more_row.setLayout(more_row)
+        outer.addWidget(self._more_row)
+
+        self._options = QWidget()
+        options = QVBoxLayout(self._options)
+        options.setContentsMargins(70, 0, 0, 4)
+        options.setSpacing(4)
+        controls = QHBoxLayout()
+        controls.setSpacing(8)
+        controls.addWidget(plain_label_text(self.tr("Type")))
+        self.mode_box = Choice()
+        controls.addWidget(self.mode_box)
+        self.cap_label = plain_label_text(self.tr("Quality"))
+        controls.addWidget(self.cap_label)
+        self.cap_box = Choice()
+        controls.addWidget(self.cap_box)
+        controls.addStretch(1)
+        # At the right end, so it stays put when the Quality dropdown hides.
+        self.read_link = QPushButton()
+        self.read_link.setObjectName("quiet")
+        self.read_link.clicked.connect(
+            lambda _c=False: self.read_clicked.emit(self._position))
+        controls.addWidget(self.read_link)
+        self.cancel_link = QPushButton(self.tr("Cancel"))
+        self.cancel_link.setObjectName("quiet")
+        self.cancel_link.clicked.connect(
+            lambda _c=False: self.read_cancelled.emit(self._position))
+        controls.addWidget(self.cancel_link)
+        options.addLayout(controls)
+        self.status_label = plain_label("muted")
+        options.addWidget(self.status_label)
+        self.info_label = plain_label("muted")
+        options.addWidget(self.info_label)
+        outer.addWidget(self._options)
+
+        self._fill_modes()
+        self._fill_caps()
+        self.mode_box.currentIndexChanged.connect(lambda _i: self._mode_changed())
+        self.cap_box.currentIndexChanged.connect(lambda _i: self._cap_changed())
+        self._apply_state()
+        self._show_parts()
+
+    # ----- parts -----
+
+    def _show_parts(self) -> None:
+        on = self.box.isChecked() and self._selectable
+        self._name_row.setVisible(on)
+        self._more_row.setVisible(on)
+        self._options.setVisible(on and self._state.expanded)
+        self.more.setText(self.tr("▾ Fewer options") if self._state.expanded
+                          else self.tr("▸ More options"))
+
+    def _toggle_more(self) -> None:
+        self._state.expanded = not self._state.expanded
+        self._show_parts()
+        self.expanded_changed.emit(self._position, self._state.expanded)
 
     def set_prefix(self, text: str) -> None:
         self.prefix.setText(text)
         self.prefix.setVisible(bool(text))
 
     def _on_toggled(self, on: bool) -> None:
-        self._name_row.setVisible(on)
+        self._show_parts()
         self.ticked.emit(self._position, on)
+
+    def set_ticked(self, on: bool) -> None:
+        self.box.setChecked(on)
+
+    # ----- the dropdowns -----
+
+    def _effective_mode(self) -> DownloadMode:
+        return self._state.mode or self._list_mode
+
+    def _fill_modes(self) -> None:
+        state = self._state
+        modes = (DownloadMode.VIDEO_AUDIO, DownloadMode.AUDIO_ONLY,
+                 DownloadMode.VIDEO_ONLY)
+        if state.info is not None:
+            offered = available_modes(state.info)
+            modes = tuple(m for m in modes if m in offered)
+        self.mode_box.blockSignals(True)
+        self.mode_box.clear()
+        self.mode_box.addItem(self.tr("Same as list"), None)
+        for mode in modes:
+            self.mode_box.addItem(_MODE_TEXT[mode], mode.name)
+        self._select(self.mode_box, None if state.mode is None else state.mode.name)
+        self.mode_box.blockSignals(False)
+
+    def _fill_caps(self) -> None:
+        state = self._state
+        self.cap_box.blockSignals(True)
+        self.cap_box.clear()
+        self.cap_box.addItem(self.tr("Same as list"), None)
+        if state.info is not None:
+            heights = qualities(state.info, self._effective_mode())
+            if heights:
+                self.cap_box.addItem(
+                    self.tr("Best available ({}p)").format(heights[0]), BEST)
+            for height in heights:
+                self.cap_box.addItem(f"{height}p", height)
+            # Nothing to choose from when the site gave no heights.
+            self.cap_box.setEnabled(bool(heights))
+        else:
+            self.cap_box.setEnabled(True)
+            for height in QUALITIES:
+                self.cap_box.addItem(self.tr("Up to {}p").format(height), height)
+        self._select(self.cap_box, state.cap)
+        self.cap_box.blockSignals(False)
+        self._show_cap()
+
+    @staticmethod
+    def _select(box: Choice, data) -> None:
+        index = box.findData(data)
+        box.setCurrentIndex(max(0, index))
+
+    def _show_cap(self) -> None:
+        audio = self._effective_mode() is DownloadMode.AUDIO_ONLY
+        self.cap_box.setVisible(not audio)
+        self.cap_label.setVisible(not audio)
+
+    def _mode_changed(self) -> None:
+        name = self.mode_box.currentData()
+        self._state.mode = None if name is None else DownloadMode[name]
+        self._state.cap = None      # the heights may differ for another type
+        self._fill_caps()
+        self.mode_picked.emit(self._position, self._state.mode)
+
+    def _cap_changed(self) -> None:
+        self._state.cap = self.cap_box.currentData()
+        self.cap_picked.emit(self._position, self._state.cap)
+
+    def set_list_mode(self, mode: DownloadMode) -> None:
+        """The list's type changed: videos on "Same as list" follow it."""
+        self._list_mode = mode
+        self._show_cap()
+        if self._state.info is not None and self._state.mode is None:
+            self._fill_caps()
+
+    # ----- what was read -----
+
+    def set_state(self, state: RowState) -> None:
+        self._state = state
+        self._fill_modes()
+        self._fill_caps()
+        self._apply_state()
+        self._show_parts()
+
+    def set_info_text(self, text: str) -> None:
+        self._state.info_text = text
+        self.info_label.setText(text)
+        self.info_label.setVisible(bool(text))
+
+    def _apply_state(self) -> None:
+        state = self._state
+        waiting, reading = state.status_kind == "wait", state.status_kind == "read"
+        self.read_link.setVisible(not (waiting or reading))
+        self.read_link.setText(
+            self.tr("Read again") if state.info is not None
+            else self.tr("Read exact qualities and size"))
+        self.cancel_link.setVisible(waiting)
+        self.status_label.setText(state.status)
+        self.status_label.setObjectName(
+            "warning" if state.status_kind == "error" else "muted")
+        style = self.status_label.style()
+        style.unpolish(self.status_label)     # pick up the changed name
+        style.polish(self.status_label)
+        self.status_label.setVisible(bool(state.status))
+        self.info_label.setText(state.info_text)
+        self.info_label.setVisible(bool(state.info_text))
 
 
 class PlaylistPanel(QWidget):
@@ -112,6 +326,11 @@ class PlaylistPanel(QWidget):
         self._settings = settings
         self._choice: PlaylistChoice | None = None
         self._row_widgets: list[_RowWidget] = []
+        self._expanded: set[int] = set()              # rows with options open
+        self._status: dict[int, tuple[str, str]] = {}  # position -> text, kind
+        self._reader = None
+        self._generation = 0          # changes with each playlist shown
+        self._requested: dict[int, int] = {}          # position -> generation
         self._source_id = ""
         self._connection = ConnectionMode.SYSTEM_PROXY
         layout = QVBoxLayout(self)
@@ -216,6 +435,7 @@ class PlaylistPanel(QWidget):
         self.subfolder.textChanged.connect(lambda _t: self._folder_timer.start())
         self.names.currentIndexChanged.connect(lambda _i: self._naming_changed())
         self.type.currentIndexChanged.connect(self._type_changed)
+        self.quality.currentIndexChanged.connect(lambda _i: self._refresh_infos())
         self.select_all.clicked.connect(lambda _c=False: self._select("all"))
         self.select_none.clicked.connect(lambda _c=False: self._select("none"))
         self.select_new.clicked.connect(lambda _c=False: self._select("new"))
@@ -226,7 +446,25 @@ class PlaylistPanel(QWidget):
 
     # ----- showing a playlist -----
 
+    def attach_reader(self, reader) -> None:
+        """The DetailsReader that reads single videos for "Read exact qualities
+        and size"."""
+        self._reader = reader
+        reader.waiting.connect(self._on_waiting)
+        reader.started.connect(self._on_started)
+        reader.result.connect(self._on_result)
+        reader.cancelled.connect(self._on_cancelled)
+
+    def _forget_reads(self) -> None:
+        self._generation += 1
+        self._expanded.clear()
+        self._status.clear()
+        self._requested.clear()
+        if self._reader is not None:
+            self._reader.cancel_all()
+
     def reset(self) -> None:
+        self._forget_reads()
         self._choice = None
         self._clear_rows()
         self.message.setText("")
@@ -236,6 +474,8 @@ class PlaylistPanel(QWidget):
         video_status: Callable[[str, Path], str | None],
         seen: Callable[[PlaylistInfo], set[str] | None],
     ) -> None:
+        self._forget_reads()
+        self._clear_rows()
         self._source_id, self._connection = source_id, connection
         self._video_status = video_status
         self._info = info
@@ -308,10 +548,121 @@ class PlaylistPanel(QWidget):
             self._choice.set_folder(self._playlist_folder())
         self._render()
 
+    def _list_mode(self) -> DownloadMode:
+        return DownloadMode[self.type.currentData()]
+
+    def _list_cap(self) -> int | None:
+        return None if self._list_mode() is DownloadMode.AUDIO_ONLY \
+            else self.quality.currentData()
+
     def _type_changed(self) -> None:
         audio = self.type.currentData() == DownloadMode.AUDIO_ONLY.name
         self.quality.setVisible(not audio)
         self.quality_label.setVisible(not audio)
+        for widget in self._row_widgets:
+            widget.set_list_mode(self._list_mode())
+        self._refresh_infos()
+
+    def _refresh_infos(self) -> None:
+        """The size line of each row depends on the list's type and quality."""
+        if self._choice is None:
+            return
+        for widget in self._row_widgets:
+            widget.set_info_text(self._choice.describe(
+                widget.position, self._list_mode(), self._list_cap()))
+
+    # ----- one video's options and "Read exact qualities and size" -----
+
+    def _row_state(self, position: int) -> RowState:
+        choice = self._choice
+        status, kind = self._status.get(position, ("", ""))
+        return RowState(
+            expanded=position in self._expanded,
+            mode=choice.mode_of(position), cap=choice.cap_of(position),
+            info=choice.details_of(position),
+            info_text=choice.describe(position, self._list_mode(), self._list_cap()),
+            status=status, status_kind=kind)
+
+    def _on_expanded(self, position: int, open_: bool) -> None:
+        (self._expanded.add if open_ else self._expanded.discard)(position)
+
+    def _on_mode_picked(self, position: int, mode) -> None:
+        if self._choice is not None:
+            self._choice.set_mode(position, mode)
+            self._choice.set_cap(position, None)   # the heights may differ
+            self._refresh_infos()
+
+    def _on_cap_picked(self, position: int, cap) -> None:
+        if self._choice is not None:
+            self._choice.set_cap(position, cap)
+            self._refresh_infos()
+
+    def _widget_for(self, position: int) -> "_RowWidget | None":
+        return next((w for w in self._row_widgets if w.position == position), None)
+
+    def _show_status(self, position: int, text: str, kind: str) -> None:
+        if text:
+            self._status[position] = (text, kind)
+        else:
+            self._status.pop(position, None)
+        widget = self._widget_for(position)
+        if widget is not None and self._choice is not None:
+            widget.set_state(self._row_state(position))
+
+    def _on_read_clicked(self, position: int) -> None:
+        if self._reader is None or self._choice is None:
+            return
+        entry = self._choice.rows[position - 1].entry
+        self._requested[position] = self._generation
+        self._show_status(position, self.tr("Waiting..."), "wait")
+        self._reader.request(position, entry.url, self._connection)
+
+    def _on_read_cancelled(self, position: int) -> None:
+        if self._reader is not None:
+            self._reader.cancel(position)
+
+    def _on_cancelled(self, position: int) -> None:
+        self._requested.pop(position, None)
+        self._show_status(position, "", "")
+
+    def _current(self, position: int) -> bool:
+        return self._requested.get(position) == self._generation
+
+    def _on_waiting(self, position: int, seconds: int) -> None:
+        if self._current(position) and seconds > 0:
+            self._show_status(
+                position, self.tr("Reading in {} s...").format(seconds), "wait")
+
+    def _on_started(self, position: int) -> None:
+        if self._current(position):
+            self._show_status(position, self.tr("Reading..."), "read")
+
+    def _on_result(self, position: int, outcome) -> None:
+        if self._reader is not None:
+            self._reader.done(position)
+        if not self._current(position) or self._choice is None:
+            return
+        self._requested.pop(position, None)
+        if isinstance(outcome, VideoInfo):
+            self._choice.set_details(position, outcome)
+            self._show_status(position, "", "")
+            return
+        kind = outcome.kind
+        text = error_text(kind, outcome.detail, self._connection)[0]
+        if kind in _VIDEO_PROBLEMS:
+            # Only this video: it can't be downloaded, so it is unticked.
+            self._choice.tick(position, False)
+            widget = self._widget_for(position)
+            if widget is not None:
+                widget.set_ticked(False)
+            self._update()
+            text += " " + self.tr("It was unticked.")
+        else:
+            # A problem with the website or the connection: stop reading more.
+            if self._reader is not None:
+                self._reader.cancel_all()
+            text += " " + self.tr("The other waiting reads were cancelled.")
+        self._show_status(position, text, "error")
 
     def _select(self, which: str) -> None:
         if self._choice is None:
@@ -359,9 +710,15 @@ class PlaylistPanel(QWidget):
         for row in choice.page_rows():
             position = row.entry.position
             widget = _RowWidget(row, choice.is_ticked(position),
-                                choice.name_text(position))
+                                choice.name_text(position),
+                                self._row_state(position), self._list_mode())
             widget.ticked.connect(self._on_ticked)
             widget.renamed.connect(self._on_renamed)
+            widget.expanded_changed.connect(self._on_expanded)
+            widget.mode_picked.connect(self._on_mode_picked)
+            widget.cap_picked.connect(self._on_cap_picked)
+            widget.read_clicked.connect(self._on_read_clicked)
+            widget.read_cancelled.connect(self._on_read_cancelled)
             widget.position = position
             self._row_widgets.append(widget)
             self._rows_layout.addWidget(widget)
@@ -399,6 +756,8 @@ class PlaylistPanel(QWidget):
         if not sanitize_filename(self.subfolder.text()):
             self.message.setText(self.tr("That folder name can't be used."))
             return
+        if self._reader is not None:
+            self._reader.cancel_all()
         mode = DownloadMode[self.type.currentData()]
         # Sites other than YouTube may have no audio-only file; then MP3 is
         # the only format whose name is known in advance.

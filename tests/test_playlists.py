@@ -517,3 +517,111 @@ def test_folded_groups_are_remembered(tmp_path):
     assert Settings(tmp_path / "s.json").folded_groups == [3, 7]
     (tmp_path / "s.json").write_text('{"folded_groups": [1, "x", true, 2]}')
     assert Settings(tmp_path / "s.json").folded_groups == [1, 2]
+
+
+# ----- step 3: one video's own choices, reading its details, pacing -----
+
+def _details():
+    from app.engine.ytdlp import parse_video_info
+    from tests.test_downloads_list import INFO
+    return parse_video_info(INFO)
+
+
+def test_a_video_can_have_its_own_type_and_quality():
+    choice = choice_of("a", "b", "c")
+    choice.set_mode(2, DownloadMode.AUDIO_ONLY)
+    choice.set_cap(3, 480)
+    made = {i.position: i for i in choice.items(
+        "youtube", Path("/x"), DownloadMode.VIDEO_AUDIO, 1080, False,
+        ConnectionMode.DIRECT, False)}
+    assert (made[1].mode, made[1].max_quality) == (DownloadMode.VIDEO_AUDIO, 1080)
+    assert (made[2].mode, made[2].max_quality) == (DownloadMode.AUDIO_ONLY, None)
+    assert (made[3].mode, made[3].max_quality) == (DownloadMode.VIDEO_AUDIO, 480)
+    choice.set_cap(3, None)                    # back to "same as list"
+    again = choice.items("youtube", Path("/x"), DownloadMode.VIDEO_AUDIO, 720,
+                         False, ConnectionMode.DIRECT, False)
+    assert again[2].max_quality == 720
+
+
+def test_best_available_means_no_limit_and_audio_follows_the_mp3_choice():
+    from app.core.playlist_view import BEST
+    choice = choice_of("a", "b")
+    choice.set_cap(1, BEST)
+    choice.set_mode(2, DownloadMode.AUDIO_ONLY)
+    made = choice.items("youtube", Path("/x"), DownloadMode.VIDEO_AUDIO, 1080,
+                        True, ConnectionMode.DIRECT, False)
+    assert made[0].max_quality is None and not made[0].audio_mp3
+    assert made[1].audio_mp3                       # an audio video gets MP3
+
+
+def test_details_read_for_a_video_are_described_and_kept_with_the_item():
+    choice = choice_of("a")
+    info = _details()
+    choice.set_details(1, info, read_at=123.0)
+    text = choice.describe(1, DownloadMode.VIDEO_AUDIO, 1080)
+    assert text.startswith("Qualities: 720p") and "about" in text
+    item = choice.items("youtube", Path("/x"), DownloadMode.VIDEO_AUDIO, 1080,
+                        False, ConnectionMode.DIRECT, False)[0]
+    assert item.info is info and item.info_read_at == 123.0
+
+
+def test_a_choice_the_video_does_not_offer_is_dropped_when_details_arrive():
+    choice = choice_of("a")
+    choice.set_mode(1, DownloadMode.AUDIO_ONLY)
+    choice.set_cap(1, 2160)
+    choice.set_details(1, _details())          # offers 720p only, video and audio
+    assert choice.mode_of(1) is DownloadMode.AUDIO_ONLY   # audio is offered
+    assert choice.cap_of(1) is None                       # 2160p is not
+
+
+def test_details_read_in_a_playlist_are_used_at_the_videos_turn(world):
+    from app.core.models import PlaylistItem
+    info = _details()
+    folder = world.folder / "L"
+    item = items(folder, 2)
+    item[0] = PlaylistItem(**{**item[0].__dict__, "info": info,
+                              "info_read_at": world.now})
+    world.manager.add_playlist(item)
+    go(world, world.manager.next_job(nothing, nothing), "ok")
+    assert not [c for c in world.site.runs if "--dump-single-json" in c]
+    world.now += world.manager.gap_seconds
+    go(world, world.manager.next_job(nothing, nothing), "ok")      # no details read
+    assert [c for c in world.site.runs if "--dump-single-json" in c]
+
+
+def test_details_older_than_an_hour_are_read_again(world):
+    from app.core.models import PlaylistItem
+    item = items(world.folder / "L", 1)
+    item[0] = PlaylistItem(**{**item[0].__dict__, "info": _details(),
+                              "info_read_at": world.now - 3601})
+    world.manager.add_playlist(item)
+    go(world, world.manager.next_job(nothing, nothing), "ok")
+    assert [c for c in world.site.runs if "--dump-single-json" in c]
+
+
+def test_reads_are_paced_one_at_a_time_with_a_wait_between():
+    from app.core.read_queue import ReadQueue
+    now = [100.0]
+    queue = ReadQueue(lambda: now[0])
+    queue.add(1)
+    queue.add(2)
+    assert queue.next_to_start(5) == 1            # the first starts at once
+    assert queue.next_to_start(5) is None         # one at a time
+    queue.finish()
+    assert queue.seconds_left(5) == 5 and queue.next_to_start(5) is None
+    now[0] += 3
+    assert queue.seconds_left(5) == 2
+    now[0] += 2
+    assert queue.next_to_start(5) == 2
+    queue.finish()
+    queue.add(3)
+    assert queue.cancel(3) and not queue.cancel(3)
+    queue.add(4)
+    assert queue.next_to_start(0) == 4            # wait switched off
+
+
+def test_the_wait_before_reading_is_a_setting_that_starts_on(tmp_path):
+    settings = Settings(tmp_path / "s.json")
+    assert settings.details_wait is True
+    settings.details_wait = False
+    assert Settings(tmp_path / "s.json").details_wait is False

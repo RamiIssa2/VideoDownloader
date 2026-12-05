@@ -38,6 +38,7 @@ from app.ui.widgets.advanced_settings import AdvancedSettings
 from app.ui.widgets.common import plain_label
 from app.ui.widgets.destination import DestinationForm
 from app.ui.widgets.format_options import FormatOptions
+from app.ui.details_reader import DetailsReader
 from app.ui.widgets.link_bar import LinkBar
 from app.ui.widgets.playlist_panel import PlaylistPanel
 from app.ui.widgets.progress_panel import ProgressPanel
@@ -134,6 +135,10 @@ class DownloadFlowPage(QWidget):
 
         self.playlist_panel = PlaylistPanel(self._settings)
         self.playlist_panel.setVisible(False)
+        self.details_reader = DetailsReader(
+            lambda url, connection: self._session.read_other(url, connection),
+            lambda: self._settings.details_wait)
+        self.playlist_panel.attach_reader(self.details_reader)
         self.playlist_panel.add_requested.connect(self.playlist_requested.emit)
 
         self.progress = ProgressPanel()

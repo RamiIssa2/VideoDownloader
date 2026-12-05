@@ -385,6 +385,9 @@ class DownloadManager:
             session = self._new_session(record)
             session.restore(PendingDownload(record.source_id, record.title, request))
             record.request = session.request  # with the source's options
+            if item.info is not None:
+                session.set_prefetched(
+                    item.info, self._clock() - item.info_read_at)
             created.append(record)
         created.reverse()
         self.records[0:0] = created   # the first video on top

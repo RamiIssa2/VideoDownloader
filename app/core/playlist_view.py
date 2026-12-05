@@ -11,23 +11,28 @@ Rules (approved for Milestone 6):
 """
 
 import math
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
 from app.core.filenames import sanitize_filename
+from app.core.formatting import format_size
+from app.core.selection import available_modes, estimate_size, qualities
 from app.core.models import (
     ConnectionMode,
     DownloadMode,
     PlaylistEntry,
     PlaylistInfo,
     PlaylistItem,
+    VideoInfo,
 )
 
 QUALITIES = (2160, 1440, 1080, 720, 480, 360)   # "best available up to"
 DEFAULT_QUALITY = 1080
 BIG_LIST = 30    # above this many ticked videos, say how long it takes
+BEST = 0         # a video's own quality choice: the best available
 
 
 class Marker(Enum):
@@ -84,6 +89,10 @@ class PlaylistChoice:
         self._rows: list[PlaylistRow] = []
         self._ticked: set[int] = set()
         self._touched: set[int] = set()   # ticked or unticked by hand
+        # Choices for single videos; a video without one follows the list.
+        self._modes: dict[int, DownloadMode] = {}
+        self._caps: dict[int, int] = {}              # a height, or BEST
+        self._details: dict[int, tuple[VideoInfo, float]] = {}
         self.set_folder(folder, reset_ticks=True)
 
     # ----- the rows -----
@@ -224,6 +233,63 @@ class PlaylistChoice:
     def _entry(self, position: int) -> PlaylistEntry:
         return self._rows[position - 1].entry
 
+    # ----- one video's own type and quality, and its details -----
+
+    def set_mode(self, position: int, mode: DownloadMode | None) -> None:
+        """None: follow the list."""
+        if mode is None:
+            self._modes.pop(position, None)
+        else:
+            self._modes[position] = mode
+
+    def mode_of(self, position: int) -> DownloadMode | None:
+        return self._modes.get(position)
+
+    def set_cap(self, position: int, cap: int | None) -> None:
+        """A height, BEST for the best available, None: follow the list."""
+        if cap is None:
+            self._caps.pop(position, None)
+        else:
+            self._caps[position] = cap
+
+    def cap_of(self, position: int) -> int | None:
+        return self._caps.get(position)
+
+    def set_details(self, position: int, info: VideoInfo,
+                    read_at: float | None = None) -> None:
+        self._details[position] = (info, time.time() if read_at is None else read_at)
+        # A choice the video doesn't offer is dropped.
+        mode = self._modes.get(position)
+        if mode is not None and mode not in available_modes(info):
+            del self._modes[position]
+        cap = self._caps.get(position)
+        if cap not in (None, BEST) and cap not in info.video_qualities:
+            del self._caps[position]
+
+    def details_of(self, position: int) -> VideoInfo | None:
+        found = self._details.get(position)
+        return found[0] if found else None
+
+    def effective(self, position: int, list_mode: DownloadMode,
+                  list_cap: int | None) -> tuple[DownloadMode, int | None]:
+        """The type and quality limit this video will be downloaded with."""
+        mode = self._modes.get(position, list_mode)
+        cap = self._caps.get(position)
+        if cap is None:
+            cap = list_cap
+        elif cap == BEST:
+            cap = None
+        return mode, (None if mode is DownloadMode.AUDIO_ONLY else cap)
+
+    def describe(self, position: int, list_mode: DownloadMode,
+                 list_cap: int | None) -> str:
+        """What was read about the video, for the line under its options."""
+        info = self.details_of(position)
+        if info is None:
+            return ""
+        mode, cap = self.effective(position, list_mode, list_cap)
+        return describe_details(info, mode, cap)
+
     # ----- what to add -----
 
     def items(
@@ -231,19 +297,54 @@ class PlaylistChoice:
         max_quality: int | None, audio_mp3: bool, connection: ConnectionMode,
         numbered: bool,
     ) -> list[PlaylistItem]:
-        """The ticked videos in playlist order, ready for the queue."""
+        """The ticked videos in playlist order, ready for the queue. A video
+        with its own type or quality uses it; the others use the list's."""
         total = len(self._rows)
-        return [
-            PlaylistItem(
+        items = []
+        for row in self._rows:
+            position = row.entry.position
+            if position not in self._ticked:
+                continue
+            video_mode, video_cap = self.effective(position, mode, max_quality)
+            found = self._details.get(position)
+            items.append(PlaylistItem(
                 source_id=source_id, url=row.entry.url, title=row.entry.title,
-                name=self.file_name(row.entry.position, numbered), folder=folder,
-                mode=mode,
-                max_quality=None if mode is DownloadMode.AUDIO_ONLY else max_quality,
-                audio_mp3=audio_mp3 and mode is DownloadMode.AUDIO_ONLY,
+                name=self.file_name(position, numbered), folder=folder,
+                mode=video_mode, max_quality=video_cap,
+                audio_mp3=audio_mp3 and video_mode is DownloadMode.AUDIO_ONLY,
                 connection=connection, playlist_id=self.info.playlist_id,
-                playlist_title=self.info.title, position=row.entry.position,
-                total=total)
-            for row in self._rows if row.entry.position in self._ticked]
+                playlist_title=self.info.title, position=position, total=total,
+                info=found[0] if found else None,
+                info_read_at=found[1] if found else 0.0))
+        return items
+
+
+def effective_quality(info: VideoInfo, mode: DownloadMode,
+                      cap: int | None) -> int | None:
+    """The height a video is downloaded at for a limit (None: best available):
+    the best up to the limit, or the lowest if all are above it."""
+    heights = qualities(info, mode)
+    if not heights:
+        return None
+    if cap is None:
+        return heights[0]
+    return next((h for h in heights if h <= cap), heights[-1])
+
+
+def describe_details(info: VideoInfo, mode: DownloadMode, cap: int | None) -> str:
+    """"Qualities: 1080p, 720p · about 85.0 MiB (1080p, video with audio)"."""
+    heights = qualities(info, mode)
+    parts = []
+    if heights:
+        parts.append("Qualities: " + ", ".join(f"{h}p" for h in heights))
+    size = estimate_size(info, mode, effective_quality(info, mode, cap))
+    chosen = effective_quality(info, mode, cap)
+    what = mode.value if chosen is None else f"{chosen}p, {mode.value}"
+    if not heights and not size:
+        return "This website gives no quality or size details for this video."
+    parts.append(f"about {format_size(size)} ({what})" if size
+                 else f"size unknown ({what})")
+    return " · ".join(parts)
 
 
 def minutes_text(count: int, gap_seconds: int) -> str | None:

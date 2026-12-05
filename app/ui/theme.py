@@ -84,6 +84,9 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QWidget#groupHeader QLabel {{ background: transparent; }}
 QLabel#groupTitle {{ font-weight: 600; }}
 QScrollArea#playlistList {{ border: 1px solid {border}; border-radius: 8px; }}
+QPushButton#moreLink {{ background: transparent; border: none; padding: 0;
+    color: {muted}; text-decoration: underline; text-align: left; }}
+QPushButton#moreLink:hover {{ color: {text}; }}
 QPushButton#quiet {{ background: transparent; color: {muted}; }}
 QPushButton#quiet:hover {{ color: {text}; }}
 QTableWidget {{ background: {window}; border: none;
