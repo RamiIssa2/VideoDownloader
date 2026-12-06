@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 LOG_FILE_NAME = "app.log"
 MAX_BYTES = 1_000_000
-BACKUP_COUNT = 5
+BACKUP_COUNT = 9          # with the current file: 10 files of 1 MB
 
 # Query parameters that identify content and are safe to keep in a log.
 _SAFE_QUERY_KEYS = {"v", "list", "index", "t"}
