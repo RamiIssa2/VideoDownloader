@@ -1,7 +1,5 @@
 """The Logs page: the app's log as a table, newest entry first, read-only."""
 
-import logging
-import time
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, Qt, QUrl, Signal
@@ -39,13 +37,13 @@ from app.ui.theme import DARK
 from app.ui.widgets.choice import Choice
 from app.ui.widgets.common import plain_label
 
-_LOG = logging.getLogger("app.ui.logs")
 _COLOURS = {WARNING: DARK["warning"], ERROR: DARK["error"]}
 
 
 class TypeFilter(QPushButton):
-    """A button that opens a small panel with a tick box for each type, like the
-    Filters button of the Downloads page. All are ticked at first."""
+    """The Filters button: opens a small panel like the one of the Downloads
+    page. For now it holds the types; more filters can be added to it later.
+    All types are ticked at first."""
 
     changed = Signal()
 
@@ -57,6 +55,9 @@ class TypeFilter(QPushButton):
         column = QVBoxLayout(self.panel)
         column.setContentsMargins(14, 12, 14, 12)
         column.setSpacing(4)
+        heading = QLabel(self.tr("Type"))
+        heading.setObjectName("muted")
+        column.addWidget(heading)
         self._boxes = {}
         for group, text in ((INFO, self.tr("Info")), (WARNING, self.tr("Warning")),
                             (ERROR, self.tr("Error"))):
@@ -77,9 +78,8 @@ class TypeFilter(QPushButton):
         self.changed.emit()
 
     def _label(self) -> None:
-        self.setText(self.tr("Types") if len(self._on) == len(GROUPS)
-                     else self.tr("Types ({} of {})").format(
-                         len(self._on), len(GROUPS)))
+        self.setText(self.tr("Filters") if len(self._on) == len(GROUPS)
+                     else self.tr("Filters ({})").format(1))
 
     def _open(self) -> None:
         self.panel.adjustSize()
@@ -195,12 +195,9 @@ class LogPage(QWidget):
             self.refresh()
 
     def refresh(self) -> None:
-        started = time.perf_counter()
         self._signature = signature(self._logs_dir)
         self._entries = read_entries(self._logs_dir)
         self._changed()
-        _LOG.info("Logs page: read %d entries in %d ms", len(self._entries),
-                  (time.perf_counter() - started) * 1000)
 
     def _wanted(self) -> set[str]:
         return self.types.wanted()
@@ -220,7 +217,6 @@ class LogPage(QWidget):
         pages = page_count(len(self._results))
         self._page = min(max(0, self._page), pages - 1)
         self._shown = page_of(self._results, self._page)
-        started = time.perf_counter()
         self.table.setUpdatesEnabled(False)         # draw once, not per cell
         self.table.clearContents()
         self.table.setRowCount(len(self._shown))
@@ -233,8 +229,6 @@ class LogPage(QWidget):
                     item.setForeground(QColor(colour))
                 self.table.setItem(row, column, item)
         self.table.setUpdatesEnabled(True)
-        _LOG.debug("Logs page: %d rows shown in %d ms", len(self._shown),
-                   (time.perf_counter() - started) * 1000)
         self.detail.clear()
         self.table.scrollToTop()
         total = len(self._results)
