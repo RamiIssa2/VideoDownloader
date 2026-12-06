@@ -216,6 +216,9 @@ class DownloadFlowPage(QWidget):
     def activated(self) -> None:
         """Called when this page is about to be shown."""
 
+    def settings_reset(self) -> None:
+        """All settings went back to their defaults: update what is shown."""
+
     def set_link(self, link: str) -> None:
         self.link_bar.link.setText(link)
 

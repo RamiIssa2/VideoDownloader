@@ -43,6 +43,16 @@ class YouTubePage(DownloadFlowPage):
                 "Direct is selected (remembered for YouTube). It may expose your "
                 "own IP address."))
 
+    def settings_reset(self) -> None:
+        """Remembering Direct was reset too: go back to the safe connection."""
+        was_on = self.remember_direct.isChecked()
+        self.remember_direct.blockSignals(True)
+        self.remember_direct.setChecked(False)
+        self.remember_direct.blockSignals(False)
+        if was_on and not self.locked:
+            self.advanced.set_mode(ConnectionMode.SYSTEM_PROXY)
+            self._set_notice("")
+
     def _on_remember_toggled(self, checked: bool) -> None:
         self._settings.youtube_remember_direct = checked
         if checked:

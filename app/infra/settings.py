@@ -30,6 +30,16 @@ class Settings:
             return {}
         return data if isinstance(data, dict) else {}
 
+    def reset(self) -> None:
+        """Back to the defaults: every saved setting is forgotten."""
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self._path.with_suffix(".tmp")
+            temporary.write_text("{}", encoding="utf-8")
+            temporary.replace(self._path)
+        except OSError:
+            log.warning("Settings couldn't be reset", exc_info=True)
+
     def _write(self, key: str, value: object) -> None:
         data = {**self._read(), key: value}
         try:
