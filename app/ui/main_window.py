@@ -20,6 +20,8 @@ from app.infra.settings import Settings
 from app.ui.download_area import DownloadArea
 from app.ui.downloads_controller import DownloadsController
 from app.ui.downloads_page import DownloadsPage
+from app.infra.paths import LOGS_DIR
+from app.ui.log_page import LogPage
 from app.ui.settings_page import SettingsPage
 
 
@@ -64,6 +66,7 @@ class MainWindow(QMainWindow):
 
         self._add_page(self.tr("Downloads"), self.section, self._top,
                        self.show_downloads)
+        self._add_page(self.tr("Logs"), LogPage(LOGS_DIR), self._bottom)
         self._add_page(self.tr("Settings"),
                        SettingsPage(settings, self.controller), self._bottom)
         self._buttons.buttons()[0].setChecked(True)
