@@ -8,6 +8,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.ui.widgets.folder_box import FolderBox
+
 
 class DestinationForm(QWidget):
     def __init__(self) -> None:
@@ -18,8 +20,7 @@ class DestinationForm(QWidget):
         form.setHorizontalSpacing(14)
         form.setFieldGrowthPolicy(
             QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        self.folder = QLineEdit()
-        self.folder.setReadOnly(True)
+        self.folder = FolderBox()
         self.browse = QPushButton(self.tr("Browse"))
         row = QHBoxLayout()
         row.setSpacing(10)

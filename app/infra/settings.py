@@ -61,6 +61,73 @@ class Settings:
     def download_folder(self, folder: Path) -> None:
         self._write("download_folder", str(folder))
 
+    # ----- folders: recent ones, a default per source, the last used per source
+
+    MAX_RECENT_FOLDERS = 5
+
+    @property
+    def recent_folders(self) -> list[str]:
+        """The folders used last, newest first (at most five)."""
+        value = self._read().get("recent_folders")
+        if not isinstance(value, list):
+            return []
+        return [v for v in value if isinstance(v, str) and v][:self.MAX_RECENT_FOLDERS]
+
+    def existing_recent_folders(self) -> list[str]:
+        """The recent folders that still exist, for the dropdowns."""
+        return [f for f in self.recent_folders if Path(f).is_dir()]
+
+    def default_folder(self, source_id: str) -> str | None:
+        """The folder chosen as this source's default; None: the last used one."""
+        value = self._dict("default_folders").get(source_id)
+        return value if isinstance(value, str) and value else None
+
+    def set_default_folder(self, source_id: str, folder: str | None) -> None:
+        chosen = self._dict("default_folders")
+        if folder:
+            chosen[source_id] = str(Path(folder))     # one spelling: C:\a\b
+        else:
+            chosen.pop(source_id, None)
+        self._write("default_folders", chosen)
+
+    def last_folder(self, source_id: str) -> Path | None:
+        value = self._dict("last_folders").get(source_id)
+        return Path(value) if isinstance(value, str) and value else None
+
+    def folder_for(self, source_id: str) -> Path:
+        """Where a new download of this source starts: its default folder if one
+        was chosen, else the folder it used last, else the folder that was in
+        use before folders were kept per source."""
+        chosen = self.default_folder(source_id)
+        if chosen:
+            return Path(chosen)
+        return self.last_folder(source_id) or self.download_folder
+
+    def folder_key(self, source_id: str) -> tuple:
+        """Changes whenever the folder a new download starts in changes."""
+        return (self.default_folder(source_id), str(self.last_folder(source_id)))
+
+    def remember_folder(self, source_id: str, folder: Path) -> None:
+        """A download or playlist went to this folder: it is now the last used
+        one of the source and the newest of the recent folders."""
+        last = self._dict("last_folders")
+        last[source_id] = str(Path(folder))
+        self._write("last_folders", last)
+        text = str(Path(folder))
+        recent = [text] + [f for f in self.recent_folders
+                           if f.casefold() != text.casefold()]
+        self._write("recent_folders", recent[:self.MAX_RECENT_FOLDERS])
+
+    def add_recent_folder(self, folder: Path) -> None:
+        text = str(Path(folder))
+        recent = [text] + [f for f in self.recent_folders
+                           if f.casefold() != text.casefold()]
+        self._write("recent_folders", recent[:self.MAX_RECENT_FOLDERS])
+
+    def _dict(self, key: str) -> dict:
+        value = self._read().get(key)
+        return dict(value) if isinstance(value, dict) else {}
+
     @property
     def last_source(self) -> str:
         value = self._read().get("last_source")

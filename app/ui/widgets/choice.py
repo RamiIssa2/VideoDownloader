@@ -14,6 +14,14 @@ class Choice(QComboBox):
         # so only a click or Tab may focus it.
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
+    def showPopup(self) -> None:  # noqa: N802 (Qt's name)
+        # The list is wide enough for its longest item, e.g. a long folder path.
+        metrics = self.view().fontMetrics()
+        widest = max((metrics.horizontalAdvance(self.itemText(i))
+                      for i in range(self.count())), default=0)
+        self.view().setMinimumWidth(max(self.width(), widest + 40))
+        super().showPopup()
+
     def wheelEvent(self, event: QWheelEvent) -> None:
         # Scrolling a page must not change a dropdown the pointer passes over.
         # Only a dropdown that was clicked (has focus) reacts to the wheel.

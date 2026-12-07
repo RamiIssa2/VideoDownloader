@@ -45,6 +45,7 @@ from app.engine.errors import ErrorKind
 from app.infra.settings import Settings
 from app.ui.dialogs import ChoiceDialog
 from app.ui.widgets.choice import Choice
+from app.ui.widgets.folder_box import FolderBox
 from app.ui.widgets.common import plain_label
 from app.ui.widgets.elided_label import ElidedLabel
 
@@ -398,8 +399,8 @@ class PlaylistPanel(QWidget):
         form.setVerticalSpacing(10)
         form.setHorizontalSpacing(14)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        self.folder = QLineEdit()
-        self.folder.setReadOnly(True)
+        self.folder = FolderBox()
+        self.folder.picked.connect(lambda _f: self._folder_changed())
         self.browse = QPushButton(self.tr("Browse"))
         browse_row = QHBoxLayout()
         browse_row.setSpacing(10)
@@ -542,7 +543,8 @@ class PlaylistPanel(QWidget):
         self._info = info
         # The videos this playlist had when it was last read (None: first time).
         self._known = seen(info)
-        self.folder.setText(str(self._settings.download_folder))
+        self.folder.set_recent(self._settings.existing_recent_folders())
+        self.folder.setText(str(self._settings.folder_for(source_id)))
         self.subfolder.setText(sanitize_filename(info.title) or "Playlist")
         self.title.setText(self.tr("{} · {} videos").format(info.title, len(info.entries)))
         self.cut_note.setText(
@@ -611,8 +613,9 @@ class PlaylistPanel(QWidget):
         chosen = QFileDialog.getExistingDirectory(
             self, self.tr("Choose a download folder"), self.folder.text())
         if chosen:
+            self._settings.add_recent_folder(Path(chosen))
+            self.folder.set_recent(self._settings.existing_recent_folders())
             self.folder.setText(chosen)
-            self._settings.download_folder = Path(chosen)
             self._folder_changed()
 
     def _folder_changed(self) -> None:
@@ -921,4 +924,5 @@ class PlaylistPanel(QWidget):
             if not items:
                 self.message.setText(self.tr("Nothing left to add."))
                 return
+        self._settings.remember_folder(self._source_id, Path(self.folder.text()))
         self.add_requested.emit(items)

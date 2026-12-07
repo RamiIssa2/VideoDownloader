@@ -67,9 +67,8 @@ class MainWindow(QMainWindow):
         self._add_page(self.tr("Downloads"), self.section, self._top,
                        self.show_downloads)
         self._add_page(self.tr("Logs"), LogPage(LOGS_DIR), self._bottom)
-        self.settings_page = SettingsPage(settings, self.controller)
-        self.settings_page.settings_reset.connect(self._settings_reset)
-        self._add_page(self.tr("Settings"), self.settings_page, self._bottom)
+        self._add_page(self.tr("Settings"),
+                       SettingsPage(settings, self.controller), self._bottom)
         self._buttons.buttons()[0].setChecked(True)
 
         central = QWidget()
@@ -79,10 +78,6 @@ class MainWindow(QMainWindow):
         layout.addWidget(sidebar)
         layout.addWidget(self._pages, 1)
         self.setCentralWidget(central)
-
-    def _settings_reset(self) -> None:
-        for page in self.new_download.pages.values():
-            page.settings_reset()
 
     def show_downloads(self) -> None:
         self.section.setCurrentWidget(self.downloads)

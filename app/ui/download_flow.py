@@ -124,7 +124,8 @@ class DownloadFlowPage(QWidget):
         self.format_options = FormatOptions()
 
         self.destination = DestinationForm()
-        self.destination.folder.setText(str(self._settings.download_folder))
+        self._folder_key: tuple | None = None
+        self._use_start_folder()
 
         self.download_button = QPushButton(self.tr("Download"))
         self.download_button.setObjectName("primary")
@@ -190,7 +191,8 @@ class DownloadFlowPage(QWidget):
         self.format_options.setVisible(stage is Stage.OPTIONS)
         self.format_options.set_choosable(not working)
         self.destination.setVisible(stage is Stage.OPTIONS)
-        for widget in (self.destination.name, self.destination.browse):
+        for widget in (self.destination.name, self.destination.folder,
+                       self.destination.browse):
             widget.setEnabled(not working)
 
         self.action_row.setVisible(stage is Stage.OPTIONS)
@@ -210,14 +212,25 @@ class DownloadFlowPage(QWidget):
         self.video_details.setText("")
         self.destination.name.clear()
         self.progress.reset()
+        self._use_start_folder(force=True)      # each new video starts afresh
 
     # ----- hooks for pages -----
 
     def activated(self) -> None:
         """Called when this page is about to be shown."""
+        if not self.locked:
+            self._use_start_folder()
 
-    def settings_reset(self) -> None:
-        """All settings went back to their defaults: update what is shown."""
+    def _use_start_folder(self, force: bool = False) -> None:
+        """The folder starts as the source's default (or last used) one. It is
+        set again only when that changed (in Settings, or by a download), so a
+        folder picked for the video being prepared is not taken away."""
+        key = self._settings.folder_key(self.source.id)
+        self.destination.folder.set_recent(self._settings.existing_recent_folders())
+        if force or key != self._folder_key:
+            self._folder_key = key
+            self.destination.folder.setText(
+                str(self._settings.folder_for(self.source.id)))
 
     def set_link(self, link: str) -> None:
         self.link_bar.link.setText(link)
@@ -309,8 +322,9 @@ class DownloadFlowPage(QWidget):
             self.destination.folder.text())
         if chosen:
             folder = Path(chosen)
+            self._settings.add_recent_folder(folder)
+            self.destination.folder.set_recent(self._settings.existing_recent_folders())
             self.destination.folder.setText(str(folder))
-            self._settings.download_folder = folder
 
     def _start_download(self) -> None:
         """Check for an existing file first; nothing is downloaded yet."""
@@ -336,6 +350,7 @@ class DownloadFlowPage(QWidget):
     def _hand_over(self, overwrite: bool) -> None:
         """Give the session to the Downloads list and start afresh."""
         folder, name, mode, max_quality = self._choice
+        self._settings.remember_folder(self.source.id, folder)
         request = StartRequest(self._session, folder, name, mode, max_quality,
                                overwrite)
         self.download_requested.emit(request)

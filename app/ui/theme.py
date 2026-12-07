@@ -15,7 +15,7 @@ DARK = {
     "accent": "#3b82f6", "accent_hover": "#5a97f7", "button": "#35373c",
     "warning": "#f0b35a", "error": "#e5736b", "paused": "#6e727a", "hover": "#41444b",
     "scroll": "#52555c", "scroll_hover": "#767a83",
-    "group_tint": "#25272c", "group_head": "#2f3238",
+    "group_tint": "#25272c", "group_head": "#2f3238", "nav": "#1b1c1f",
 }
 
 _TEMPLATE = """
@@ -35,6 +35,11 @@ QFrame#sidebar QPushButton {{ background: transparent; border: none;
     text-align: left; padding: 10px 14px; border-radius: 6px; }}
 QFrame#sidebar QPushButton:hover {{ background: {button}; }}
 QFrame#sidebar QPushButton:checked {{ background: {field}; color: {accent}; }}
+QListWidget#sectionNav {{ background: {nav}; border: none; padding: 14px 8px;
+    outline: none; }}
+QListWidget#sectionNav::item {{ padding: 9px 12px; border-radius: 6px; }}
+QListWidget#sectionNav::item:hover {{ background: {button}; }}
+QListWidget#sectionNav::item:selected {{ background: {field}; color: {accent}; }}
 QLineEdit, QComboBox {{ background: {field}; border: 1px solid {border};
     border-radius: 6px; padding: 7px 9px; }}
 QLineEdit:focus, QComboBox:focus {{ border-color: {accent}; }}

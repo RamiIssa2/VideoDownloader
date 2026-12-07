@@ -2,14 +2,15 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
+    QListWidget,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from app.core.output import AUDIO_FORMATS, LABELS, VIDEO_FORMATS
 from app.infra.settings import Settings
+from app.sites.registry import SOURCES
 from app.ui.dialogs import ChoiceDialog
 from app.ui.downloads_controller import DownloadsController
 from app.ui.widgets.choice import Choice
@@ -27,20 +29,29 @@ from app.ui.widgets.short_warning import ShortWarning
 
 GAP_CHOICES = (10, 15, 20, 30, 45, 60, 90, 120)
 PAGE_CHOICES = (5, 10, 15, 20, 30, 50)
+_CHOOSE = "__choose__"      # the Choose folder entry of the folder dropdowns
 
 
 class SettingsPage(QWidget):
-    settings_reset = Signal()      # the pages that keep settings in view reload
-
     def __init__(
         self, settings: Settings, controller: DownloadsController
     ) -> None:
         super().__init__()
         self._settings = settings
         self._controller = controller
-        outer = QVBoxLayout(self)
+        outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self._sections: list[QLabel] = []
+        # Quick links: a click scrolls to the section.
+        self.nav = QListWidget()
+        self.nav.setObjectName("sectionNav")
+        self.nav.setFixedWidth(190)
+        self.nav.setFrameShape(QFrame.Shape.NoFrame)
+        self.nav.currentRowChanged.connect(self._go_to_section)
+        outer.addWidget(self.nav)
         scroll = QScrollArea()
+        self.scroll = scroll
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -56,20 +67,27 @@ class SettingsPage(QWidget):
 
         # ----- Downloads -----
         self._section(layout, self.tr("Downloads"))
-        self.folder = QLineEdit()
-        self.folder.setReadOnly(True)
-        browse = QPushButton(self.tr("Choose…"))
-        browse.clicked.connect(lambda _c=False: self._browse())
-        folder_row = QHBoxLayout()
-        folder_row.setSpacing(10)
-        folder_row.addWidget(QLabel(self.tr("Download folder")))
-        folder_row.addWidget(self.folder, 1)
-        folder_row.addWidget(browse)
-        layout.addLayout(folder_row)
+        folder_title = QLabel(self.tr("Default folder"))
+        folder_title.setObjectName("videoTitle")
+        layout.addWidget(folder_title)
+        self.default_boxes: dict[str, Choice] = {}
+        grid = QGridLayout()          # one row for each source in the registry
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(8)
+        grid.setColumnStretch(1, 1)
+        for row, source in enumerate(SOURCES):
+            box = Choice()
+            box.setMinimumWidth(380)
+            box.activated.connect(lambda _i, sid=source.id: self._on_default(sid))
+            self.default_boxes[source.id] = box
+            grid.addWidget(QLabel(source.name), row, 0)
+            grid.addWidget(box, row, 1)
+        layout.addLayout(grid)
         folder_note = plain_label("muted")
         folder_note.setText(self.tr(
-            "New downloads start in this folder. It also changes when you "
-            "choose another folder for a download."))
+            "Where new downloads of each source start. Last used folder "
+            "follows the folder you used last for that source. Changing the "
+            "folder inside a download only affects that download."))
         layout.addWidget(folder_note)
 
         self.keep_history = QCheckBox(self.tr("Keep download history"))
@@ -140,6 +158,18 @@ class SettingsPage(QWidget):
                 "own IP address. Turn this on only if that is safe for you."))
         layout.addWidget(self.retry_warning)
 
+        self.direct = QCheckBox(
+            self.tr("Use the Direct connection for YouTube by default"))
+        self.direct.toggled.connect(self._on_direct)
+        layout.addWidget(self.direct)
+        self.direct_warning = ShortWarning(
+            self.tr("Direct may expose your own IP address."),
+            self.tr("Direct skips your system proxy or VPN settings, so YouTube "
+                    "sees your own IP address. With this on, the YouTube page "
+                    "starts with Direct selected. You can still change the "
+                    "connection for a single download."))
+        layout.addWidget(self.direct_warning)
+
         self.gap = Choice()
         for seconds in GAP_CHOICES:
             self.gap.addItem(self.tr("{} seconds").format(seconds), seconds)
@@ -175,21 +205,81 @@ class SettingsPage(QWidget):
         note.setWordWrap(True)
         layout.addWidget(note)
         layout.addStretch(1)
+        # Room below the last section, so every section can be scrolled to the top.
+        self._tail = QWidget()
+        layout.addWidget(self._tail)
+        self._content = content
+        self.scroll.verticalScrollBar().valueChanged.connect(self._scrolled)
         self._load_values()
+        self.nav.setCurrentRow(0)
 
     def _section(self, layout: QVBoxLayout, title: str) -> None:
         label = QLabel(title)
         label.setObjectName("sectionTitle")
         layout.addWidget(label)
+        self._sections.append(label)
+        self.nav.addItem(title)
+
+    def _go_to_section(self, row: int) -> None:
+        if 0 <= row < len(self._sections):
+            self.scroll.verticalScrollBar().setValue(self._sections[row].y())
+
+    def _scrolled(self, value: int) -> None:
+        """Highlight the section that is at the top."""
+        current = 0
+        for index, label in enumerate(self._sections):
+            if label.y() <= value + 40:
+                current = index
+        if self.nav.currentRow() != current:
+            self.nav.blockSignals(True)
+            self.nav.setCurrentRow(current)
+            self.nav.blockSignals(False)
+
+    def _fill_default_boxes(self) -> None:
+        """Last used, the recent folders, and a way to choose another."""
+        recent = self._settings.existing_recent_folders()
+        for source_id, box in self.default_boxes.items():
+            chosen = self._settings.default_folder(source_id)
+            folders = list(recent)
+            if chosen and chosen.casefold() not in (f.casefold() for f in folders):
+                folders.insert(0, chosen)
+            box.blockSignals(True)
+            box.clear()
+            box.addItem(self.tr("Last used folder"), "")
+            for folder in folders:
+                box.addItem(folder, folder)
+            box.addItem(self.tr("Choose folder…"), _CHOOSE)
+            box.setCurrentIndex(max(0, box.findData(chosen or "")))
+            box.blockSignals(False)
+
+    def _on_default(self, source_id: str) -> None:
+        box = self.default_boxes[source_id]
+        value = box.currentData()
+        if value == _CHOOSE:
+            chosen = QFileDialog.getExistingDirectory(
+                self, self.tr("Choose a default folder"),
+                self._settings.default_folder(source_id) or "")
+            if chosen:
+                self._settings.add_recent_folder(Path(chosen))
+                self._settings.set_default_folder(source_id, chosen)
+            self._fill_default_boxes()          # shows the folder, or goes back
+            return
+        self._settings.set_default_folder(source_id, value or None)
+
+    def _on_direct(self, enabled: bool) -> None:
+        self._settings.youtube_remember_direct = enabled
+        self.direct_warning.setVisible(enabled)
 
     def _load_values(self) -> None:
         """Show the saved settings (at the start, and after a reset)."""
         s = self._settings
         widgets = (self.keep_history, self.audio_format, self.video_format,
-                   self.page_size, self.details_wait, self.auto_retry, self.gap)
+                   self.page_size, self.details_wait, self.auto_retry, self.gap,
+                   self.direct)
         for widget in widgets:
             widget.blockSignals(True)
-        self.folder.setText(str(s.download_folder))
+        self.direct.setChecked(s.youtube_remember_direct)
+        self._fill_default_boxes()
         self.keep_history.setChecked(s.keep_history)
         self._select(self.audio_format, s.audio_format)
         self._select(self.video_format, s.video_format)
@@ -200,19 +290,22 @@ class SettingsPage(QWidget):
         for widget in widgets:
             widget.blockSignals(False)
         self.details_warning.setVisible(not s.details_wait)
+        self.direct_warning.setVisible(s.youtube_remember_direct)
         self._update_gap_warning()
 
-    def _browse(self) -> None:
-        chosen = QFileDialog.getExistingDirectory(
-            self, self.tr("Choose a download folder"), self.folder.text())
-        if chosen:
-            self._settings.download_folder = Path(chosen)
-            self.folder.setText(chosen)
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+        super().resizeEvent(event)
+        self._fit_tail()
+
+    def _fit_tail(self) -> None:
+        last = self._sections[-1]
+        used = self._content.sizeHint().height() - self._tail.height() - last.y()
+        self._tail.setFixedHeight(max(0, self.scroll.viewport().height() - used))
 
     def showEvent(self, event) -> None:  # noqa: N802 (Qt's name)
         super().showEvent(event)
-        # The folder also changes from the download pages.
-        self.folder.setText(str(self._settings.download_folder))
+        self._fit_tail()
+        self._fill_default_boxes()      # the recent folders may have changed
         self.data_note.setText(self.tr(
             "Neither one touches downloaded files, and unfinished downloads stay."))
 
@@ -247,7 +340,6 @@ class SettingsPage(QWidget):
             self._settings.reset()
             self._controller.manager.set_keep_history(self._settings.keep_history)
             self._load_values()
-            self.settings_reset.emit()
             self.data_note.setText(self.tr("Settings were reset."))
 
     @staticmethod
