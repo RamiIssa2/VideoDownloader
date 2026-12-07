@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QFileDialog,
@@ -204,11 +204,15 @@ class SettingsPage(QWidget):
         note.setObjectName("muted")
         note.setWordWrap(True)
         layout.addWidget(note)
-        layout.addStretch(1)
-        # Room below the last section, so every section can be scrolled to the top.
+        self._end = note
+        # Room below the last section, so every section can be scrolled to the
+        # top. It follows the real layout: whenever the content changes (a
+        # warning appears, the window is resized) the room is worked out again.
         self._tail = QWidget()
         layout.addWidget(self._tail)
         self._content = content
+        self._bottom_margin = layout.contentsMargins().bottom()
+        content.installEventFilter(self)
         self.scroll.verticalScrollBar().valueChanged.connect(self._scrolled)
         self._load_values()
         self.nav.setCurrentRow(0)
@@ -293,18 +297,28 @@ class SettingsPage(QWidget):
         self.direct_warning.setVisible(s.youtube_remember_direct)
         self._update_gap_warning()
 
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 (Qt's name)
+        if watched is self._content and event.type() in (
+                QEvent.Type.LayoutRequest, QEvent.Type.Resize):
+            QTimer.singleShot(0, self._fit_tail)      # after the layout is done
+        return super().eventFilter(watched, event)
+
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt's name)
         super().resizeEvent(event)
-        self._fit_tail()
+        QTimer.singleShot(0, self._fit_tail)
 
     def _fit_tail(self) -> None:
+        """Everything from the last section's title down, plus the room, is as
+        tall as the visible area: the title can reach the top."""
         last = self._sections[-1]
-        used = self._content.sizeHint().height() - self._tail.height() - last.y()
-        self._tail.setFixedHeight(max(0, self.scroll.viewport().height() - used))
+        used = self._end.geometry().bottom() + self._bottom_margin - last.y()
+        wanted = max(0, self.scroll.viewport().height() - used)
+        if wanted != self._tail.height():
+            self._tail.setFixedHeight(wanted)
 
     def showEvent(self, event) -> None:  # noqa: N802 (Qt's name)
         super().showEvent(event)
-        self._fit_tail()
+        QTimer.singleShot(0, self._fit_tail)
         self._fill_default_boxes()      # the recent folders may have changed
         self.data_note.setText(self.tr(
             "Neither one touches downloaded files, and unfinished downloads stay."))
