@@ -1,10 +1,11 @@
 """The application's main window: a sidebar and one widget per page."""
 
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
     QHBoxLayout,
+    QLabel,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -22,7 +23,10 @@ from app.ui.downloads_controller import DownloadsController
 from app.ui.downloads_page import DownloadsPage
 from app.infra.paths import LOGS_DIR
 from app.ui.log_page import LogPage
+from app.infra.paths import TOOLS_DIR
+from app.ui.about_page import AboutPage
 from app.ui.settings_page import SettingsPage
+from app.ui.widgets.floating import FloatingPanel
 
 
 class MainWindow(QMainWindow):
@@ -69,6 +73,14 @@ class MainWindow(QMainWindow):
         self._add_page(self.tr("Logs"), LogPage(LOGS_DIR), self._bottom)
         self._add_page(self.tr("Settings"),
                        SettingsPage(settings, self.controller), self._bottom)
+        self.about = AboutPage(settings, TOOLS_DIR, self.controller)
+        self._add_page(self.tr("About"), self.about, self._bottom)
+        self._about_button = self._buttons.buttons()[-1]
+        self._dot = QLabel(self._about_button)
+        self._dot.setObjectName("updateDot")
+        self._dot.setFixedSize(9, 9)
+        self._dot.hide()
+        self.about.badge.connect(self._set_badge)
         self._buttons.buttons()[0].setChecked(True)
 
         central = QWidget()
@@ -78,6 +90,34 @@ class MainWindow(QMainWindow):
         layout.addWidget(sidebar)
         layout.addWidget(self._pages, 1)
         self.setCentralWidget(central)
+        self.floating = FloatingPanel(central)
+        self.floating.toast.changed.connect(self._place_floating)
+        self.about.notice.connect(self.floating.toast.show_text)
+        # The automatic check (if switched on and due) runs shortly after start.
+        QTimer.singleShot(3000, self.about.auto_check_if_due)
+
+    def _set_badge(self, on: bool) -> None:
+        self._badge_on = on
+        self._place_dot()
+
+    def _place_dot(self) -> None:
+        button = self._about_button
+        self._dot.move(max(0, button.width() - 20), (button.height() - 9) // 2)
+        self._dot.setVisible(getattr(self, "_badge_on", False))
+        self._dot.raise_()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        QTimer.singleShot(0, self._place_dot)
+
+    def _place_floating(self) -> None:
+        self.floating.place(self.centralWidget().width(), 12)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "floating"):
+            self._place_floating()
+            self._place_dot()
 
     def show_downloads(self) -> None:
         self.section.setCurrentWidget(self.downloads)

@@ -1,0 +1,256 @@
+"""The About page: versions, and updating yt-dlp (only when asked, or by the
+automatic check if it is switched on)."""
+
+import logging
+import os
+import time
+from datetime import datetime
+
+from PySide6.QtCore import QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (
+    QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
+
+from app.core.models import ConnectionMode
+from app.infra import updates
+from app.infra.settings import Settings
+from app.ui.update_worker import UpdateWorker
+from app.ui.widgets.choice import Choice
+from app.ui.widgets.common import plain_label
+from app.ui.widgets.short_warning import ShortWarning
+from app.version import APP_NAME, APP_VERSION
+
+log = logging.getLogger(__name__)
+GAP_LABELS = {"day": "Once a day", "week": "Once a week", "month": "Once a month"}
+
+
+class AboutPage(QWidget):
+    notice = Signal(str)       # a short message for the floating toast
+    badge = Signal(bool)       # show or hide the blue dot on the sidebar button
+
+    def __init__(self, settings: Settings, tools_dir, controller) -> None:
+        super().__init__()
+        self._settings = settings
+        self._tools = tools_dir
+        self._controller = controller
+        self._current = ""
+        self._silent = False           # the running check is the automatic one
+        self.worker = UpdateWorker(tools_dir)
+        self.worker.versions.connect(self._on_versions)
+        self.worker.checked.connect(self._on_checked)
+        self.worker.check_failed.connect(self._on_check_failed)
+        self.worker.finished.connect(self._on_finished)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setSpacing(10)
+        title = QLabel(APP_NAME)
+        title.setObjectName("sectionTitle")
+        layout.addWidget(title)
+        layout.addWidget(QLabel(self.tr("Version {}").format(APP_VERSION)))
+
+        heading = QLabel(self.tr("yt-dlp"))
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+        self.version_label = QLabel("")
+        layout.addWidget(self.version_label)
+
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.check_button = QPushButton(self.tr("Check for updates"))
+        self.check_button.clicked.connect(lambda _c=False: self.check(False))
+        row.addWidget(self.check_button)
+        self.update_button = QPushButton("")
+        self.update_button.clicked.connect(lambda _c=False: self._update())
+        row.addWidget(self.update_button)
+        self.restore_button = QPushButton("")
+        self.restore_button.clicked.connect(lambda _c=False: self._restore())
+        row.addWidget(self.restore_button)
+        row.addStretch(1)
+        layout.addLayout(row)
+        self.status = plain_label("muted")
+        layout.addWidget(self.status)
+
+        self.connection = Choice()
+        self.connection.addItem(self.tr("System proxy"), False)
+        self.connection.addItem(self.tr("Direct"), True)
+        self.connection.currentIndexChanged.connect(self._on_connection)
+        conn_row = QHBoxLayout()
+        conn_row.setSpacing(10)
+        conn_row.addWidget(QLabel(self.tr("Connection for updates")))
+        conn_row.addWidget(self.connection)
+        conn_row.addStretch(1)
+        layout.addLayout(conn_row)
+        self.direct_warning = ShortWarning(
+            self.tr("Direct may expose your own IP address."),
+            self.tr("Direct skips your system proxy or VPN settings, so GitHub "
+                    "sees your own IP address. Updates only contact GitHub, "
+                    "never YouTube."))
+        layout.addWidget(self.direct_warning)
+
+        self.auto = QCheckBox(self.tr("Check for updates automatically"))
+        self.auto.toggled.connect(self._on_auto)
+        layout.addWidget(self.auto)
+        self.gap = Choice()
+        for key in updates.GAPS:
+            self.gap.addItem(self.tr(GAP_LABELS[key]), key)
+        self.gap.currentIndexChanged.connect(self._on_gap)
+        gap_row = QHBoxLayout()
+        gap_row.addWidget(self.gap)
+        gap_row.addStretch(1)
+        layout.addLayout(gap_row)
+        self.gap_row_widget = self.gap
+
+        self.tools_info = ShortWarning(
+            self.tr("Other tools: ffmpeg and deno are shown only."), "",
+            object_name="muted")
+        layout.addWidget(self.tools_info)
+        self.folder_button = QPushButton(self.tr("Open tools folder"))
+        self.folder_button.clicked.connect(lambda _c=False: self._open_tools())
+        layout.addWidget(self.folder_button)
+        layout.addStretch(1)
+        self._load()
+
+    # ----- state -----
+
+    def _load(self) -> None:
+        s = self._settings
+        for w in (self.connection, self.auto, self.gap):
+            w.blockSignals(True)
+        self.connection.setCurrentIndex(1 if s.update_direct else 0)
+        self.auto.setChecked(s.auto_update_check)
+        self.gap.setCurrentIndex(max(0, self.gap.findData(s.update_gap)))
+        for w in (self.connection, self.auto, self.gap):
+            w.blockSignals(False)
+        self.direct_warning.setVisible(s.update_direct)
+        self.gap.setVisible(s.auto_update_check)
+        self._refresh_buttons()
+        self.badge.emit(bool(s.known_update))
+
+    def _refresh_buttons(self) -> None:
+        known = self._settings.known_update
+        newer = bool(known) and bool(self._current) and updates.is_newer(
+            known, self._current)
+        if known and not self._current:
+            newer = True                       # versions not read yet
+        self.update_button.setVisible(newer)
+        self.update_button.setText(self.tr("Update yt-dlp to {}").format(known))
+        self.update_button.setEnabled(not self._controller.is_downloading())
+        self.update_button.setToolTip(
+            self.tr("Wait until the downloads finish.")
+            if self._controller.is_downloading() else "")
+        backup = updates.restorable(self._tools, self._current)
+        self.restore_button.setVisible(backup is not None)
+        self.restore_button.setText(self.tr("Restore version {}").format(backup))
+        self.restore_button.setEnabled(not self._controller.is_downloading())
+
+    def _connection(self) -> ConnectionMode:
+        return (ConnectionMode.DIRECT if self._settings.update_direct
+                else ConnectionMode.SYSTEM_PROXY)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.worker.read_versions()
+        self._refresh_buttons()
+
+    def _on_versions(self, found: dict) -> None:
+        self._current = found.get("yt-dlp") or ""
+        self.version_label.setText(
+            self.tr("Version {}").format(self._current) if self._current
+            else self.tr("yt-dlp doesn't run. Check the tools folder."))
+        if self._current and self._settings.known_update and not updates.is_newer(
+                self._settings.known_update, self._current):
+            self._settings.known_update = ""      # already up to date
+            self.badge.emit(False)
+        lines = [f"{name}: {version or self.tr('not found')}"
+                 for name, version in found.items() if name != "yt-dlp"]
+        self.tools_info.set_text(
+            self.tr("Other tools: ffmpeg and deno are shown only."), "\n".join(lines))
+        self._refresh_buttons()
+
+    # ----- checking -----
+
+    def check(self, silent: bool) -> None:
+        if self.worker.busy:
+            return
+        self._silent = silent
+        if not silent:
+            self.status.setText(self.tr("Checking…"))
+            self.check_button.setEnabled(False)
+        log.info("Checking for a newer yt-dlp (%s)",
+                 "automatic" if silent else "asked")
+        self.worker.check(self._connection())
+
+    def auto_check_if_due(self) -> None:
+        s = self._settings
+        if s.auto_update_check and updates.is_due(
+                s.last_update_check, s.update_gap, datetime.now()):
+            self.check(True)
+
+    def _on_checked(self, tag: str) -> None:
+        s = self._settings
+        s.last_update_check = time.time()
+        self.check_button.setEnabled(True)
+        log.info("Update check: newest yt-dlp is %s", tag)
+        if self._current and not updates.is_newer(tag, self._current):
+            s.known_update = ""
+            self.badge.emit(False)
+            if not self._silent:
+                self.status.setText(self.tr("yt-dlp is up to date."))
+        else:
+            s.known_update = tag
+            self.badge.emit(True)
+            if self._silent:
+                self.notice.emit(self.tr("A new yt-dlp version ({}) is available. "
+                                         "See About.").format(tag))
+            else:
+                self.status.setText(self.tr("Version {} is available.").format(tag))
+        self._refresh_buttons()
+
+    def _on_check_failed(self, message: str) -> None:
+        self._settings.last_update_check = time.time()   # no retry
+        self.check_button.setEnabled(True)
+        if not self._silent:
+            self.status.setText(message)
+
+    # ----- updating -----
+
+    def _update(self) -> None:
+        tag = self._settings.known_update
+        if not tag or self._controller.is_downloading() or self.worker.busy:
+            return
+        self.status.setText(self.tr("Updating… this can take a minute."))
+        for b in (self.update_button, self.restore_button, self.check_button):
+            b.setEnabled(False)
+        self.worker.update(tag, self._connection())
+
+    def _restore(self) -> None:
+        if self._controller.is_downloading() or self.worker.busy:
+            return
+        self.status.setText(self.tr("Restoring…"))
+        for b in (self.update_button, self.restore_button, self.check_button):
+            b.setEnabled(False)
+        self.worker.restore()
+
+    def _on_finished(self, ok: bool, message: str) -> None:
+        self.status.setText(message)
+        self.check_button.setEnabled(True)
+        self.worker.busy = False
+        self.worker.read_versions()          # whatever happened, look again
+        self._refresh_buttons()
+
+    # ----- settings -----
+
+    def _on_connection(self) -> None:
+        self._settings.update_direct = bool(self.connection.currentData())
+        self.direct_warning.setVisible(self._settings.update_direct)
+
+    def _on_auto(self, on: bool) -> None:
+        self._settings.auto_update_check = on
+        self.gap.setVisible(on)
+
+    def _on_gap(self) -> None:
+        self._settings.update_gap = self.gap.currentData()
+
+    def _open_tools(self) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._tools)))

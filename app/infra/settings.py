@@ -61,6 +61,53 @@ class Settings:
     def download_folder(self, folder: Path) -> None:
         self._write("download_folder", str(folder))
 
+    # ----- yt-dlp update check
+
+    @property
+    def auto_update_check(self) -> bool:
+        return self._read().get("auto_update_check") is True      # off at first
+
+    @auto_update_check.setter
+    def auto_update_check(self, value: bool) -> None:
+        self._write("auto_update_check", bool(value))
+
+    @property
+    def update_gap(self) -> str:
+        value = self._read().get("update_gap")
+        return value if value in ("day", "week", "month") else "day"
+
+    @update_gap.setter
+    def update_gap(self, value: str) -> None:
+        self._write("update_gap", value if value in ("day", "week", "month") else "day")
+
+    @property
+    def update_direct(self) -> bool:
+        """Check over the Direct connection (else the system proxy)."""
+        return self._read().get("update_direct") is True
+
+    @update_direct.setter
+    def update_direct(self, value: bool) -> None:
+        self._write("update_direct", bool(value))
+
+    @property
+    def last_update_check(self) -> float:
+        value = self._read().get("last_update_check")
+        return float(value) if isinstance(value, (int, float)) else 0.0
+
+    @last_update_check.setter
+    def last_update_check(self, value: float) -> None:
+        self._write("last_update_check", float(value))
+
+    @property
+    def known_update(self) -> str:
+        """The newer yt-dlp version found by the last check, or ""."""
+        value = self._read().get("known_update")
+        return value if isinstance(value, str) else ""
+
+    @known_update.setter
+    def known_update(self, value: str) -> None:
+        self._write("known_update", value or "")
+
     # ----- folders: recent ones, a default per source, the last used per source
 
     MAX_RECENT_FOLDERS = 5
