@@ -78,7 +78,7 @@ class MainWindow(QMainWindow):
         self._about_button = self._buttons.buttons()[-1]
         self._dot = QLabel(self._about_button)
         self._dot.setObjectName("updateDot")
-        self._dot.setFixedSize(9, 9)
+        self._dot.setFixedSize(6, 6)
         self._dot.hide()
         self.about.badge.connect(self._set_badge)
         self._buttons.buttons()[0].setChecked(True)
@@ -102,7 +102,7 @@ class MainWindow(QMainWindow):
 
     def _place_dot(self) -> None:
         button = self._about_button
-        self._dot.move(max(0, button.width() - 20), (button.height() - 9) // 2)
+        self._dot.move(max(0, button.width() - 20), (button.height() - 6) // 2)
         self._dot.setVisible(getattr(self, "_badge_on", False))
         self._dot.raise_()
 
@@ -112,6 +112,9 @@ class MainWindow(QMainWindow):
 
     def _place_floating(self) -> None:
         self.floating.place(self.centralWidget().width(), 12)
+        # Top centre of the window.
+        self.floating.move(max(0, (self.centralWidget().width()
+                                   - self.floating.width()) // 2), 12)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

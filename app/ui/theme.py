@@ -33,7 +33,7 @@ QLabel#toast {{ padding: 10px 14px; color: {warning}; }}
 QFrame#sidebar {{ background: {sidebar}; }}
 QFrame#sidebar QPushButton {{ background: transparent; border: none;
     text-align: left; padding: 10px 14px; border-radius: 6px; }}
-QLabel#updateDot {{ background: {accent}; border-radius: 4px; }}
+QLabel#updateDot {{ background: {accent}; border-radius: 3px; }}
 QFrame#sidebar QPushButton:hover {{ background: {button}; }}
 QFrame#sidebar QPushButton:checked {{ background: {field}; color: {accent}; }}
 QListWidget#sectionNav {{ background: {nav}; border: none; padding: 14px 8px;

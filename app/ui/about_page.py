@@ -9,7 +9,8 @@ from datetime import datetime
 from PySide6.QtCore import QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
+    QCheckBox, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout,
+    QWidget)
 
 from app.core.models import ConnectionMode
 from app.infra import updates
@@ -70,6 +71,13 @@ class AboutPage(QWidget):
         layout.addLayout(row)
         self.status = plain_label("muted")
         layout.addWidget(self.status)
+        # yt-dlp's updater reports no percentage, so this only shows "working".
+        self.busy_bar = QProgressBar()
+        self.busy_bar.setRange(0, 0)
+        self.busy_bar.setTextVisible(False)
+        self.busy_bar.setFixedHeight(6)
+        self.busy_bar.hide()
+        layout.addWidget(self.busy_bar)
 
         self.connection = Choice()
         self.connection.addItem(self.tr("System proxy"), False)
@@ -110,6 +118,7 @@ class AboutPage(QWidget):
         layout.addWidget(self.folder_button)
         layout.addStretch(1)
         self._load()
+        self.worker.read_versions()      # also sets the dot at the start
 
     # ----- state -----
 
@@ -125,14 +134,19 @@ class AboutPage(QWidget):
         self.direct_warning.setVisible(s.update_direct)
         self.gap.setVisible(s.auto_update_check)
         self._refresh_buttons()
-        self.badge.emit(bool(s.known_update))
+
+    def _pending(self) -> str:
+        """The newest version found by a check, if it is newer than the one in
+        use. It is kept after a restore, so the update is offered again."""
+        known = self._settings.known_update
+        if known and self._current and updates.is_newer(known, self._current):
+            return known
+        return ""
 
     def _refresh_buttons(self) -> None:
-        known = self._settings.known_update
-        newer = bool(known) and bool(self._current) and updates.is_newer(
-            known, self._current)
-        if known and not self._current:
-            newer = True                       # versions not read yet
+        known = self._pending()
+        newer = bool(known)
+        self.badge.emit(newer)
         self.update_button.setVisible(newer)
         self.update_button.setText(self.tr("Update yt-dlp to {}").format(known))
         self.update_button.setEnabled(not self._controller.is_downloading())
@@ -158,10 +172,6 @@ class AboutPage(QWidget):
         self.version_label.setText(
             self.tr("Version {}").format(self._current) if self._current
             else self.tr("yt-dlp doesn't run. Check the tools folder."))
-        if self._current and self._settings.known_update and not updates.is_newer(
-                self._settings.known_update, self._current):
-            self._settings.known_update = ""      # already up to date
-            self.badge.emit(False)
         lines = [f"{name}: {version or self.tr('not found')}"
                  for name, version in found.items() if name != "yt-dlp"]
         self.tools_info.set_text(
@@ -175,6 +185,7 @@ class AboutPage(QWidget):
             return
         self._silent = silent
         if not silent:
+            self.busy_bar.show()
             self.status.setText(self.tr("Checking…"))
             self.check_button.setEnabled(False)
         log.info("Checking for a newer yt-dlp (%s)",
@@ -191,18 +202,16 @@ class AboutPage(QWidget):
         s = self._settings
         s.last_update_check = time.time()
         self.check_button.setEnabled(True)
+        self.busy_bar.hide()
         log.info("Update check: newest yt-dlp is %s", tag)
+        s.known_update = tag
         if self._current and not updates.is_newer(tag, self._current):
-            s.known_update = ""
-            self.badge.emit(False)
             if not self._silent:
                 self.status.setText(self.tr("yt-dlp is up to date."))
         else:
-            s.known_update = tag
-            self.badge.emit(True)
             if self._silent:
                 self.notice.emit(self.tr("A new yt-dlp version ({}) is available. "
-                                         "See About.").format(tag))
+                                         "See it in the About page.").format(tag))
             else:
                 self.status.setText(self.tr("Version {} is available.").format(tag))
         self._refresh_buttons()
@@ -210,15 +219,17 @@ class AboutPage(QWidget):
     def _on_check_failed(self, message: str) -> None:
         self._settings.last_update_check = time.time()   # no retry
         self.check_button.setEnabled(True)
+        self.busy_bar.hide()
         if not self._silent:
             self.status.setText(message)
 
     # ----- updating -----
 
     def _update(self) -> None:
-        tag = self._settings.known_update
+        tag = self._pending()
         if not tag or self._controller.is_downloading() or self.worker.busy:
             return
+        self.busy_bar.show()
         self.status.setText(self.tr("Updating… this can take a minute."))
         for b in (self.update_button, self.restore_button, self.check_button):
             b.setEnabled(False)
@@ -227,6 +238,7 @@ class AboutPage(QWidget):
     def _restore(self) -> None:
         if self._controller.is_downloading() or self.worker.busy:
             return
+        self.busy_bar.show()
         self.status.setText(self.tr("Restoring…"))
         for b in (self.update_button, self.restore_button, self.check_button):
             b.setEnabled(False)
@@ -234,6 +246,7 @@ class AboutPage(QWidget):
 
     def _on_finished(self, ok: bool, message: str) -> None:
         self.status.setText(message)
+        self.busy_bar.hide()
         self.check_button.setEnabled(True)
         self.worker.busy = False
         self.worker.read_versions()          # whatever happened, look again
