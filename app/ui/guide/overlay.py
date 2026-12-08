@@ -3,14 +3,19 @@ example data, the part being explained is bright, and a speech bubble points at
 it. It lives inside the main window, so it can't leave it, and it blocks every
 click so that nothing behind it can be changed."""
 
+import logging
+import time
+
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from app.ui.guide.bubble import Bubble, Tag
 from app.ui.guide.demo import DemoPages
 from app.ui.help_content import GUIDE, KINDS, Section, Step
 from app.ui.theme import DARK
+
+log = logging.getLogger(__name__)
 
 MARGIN = 12
 GAP = 3
@@ -61,6 +66,7 @@ class GuideOverlay(QWidget):
                  sections: list[Section] | None = None,
                  nav: dict[str, QWidget] | None = None) -> None:
         """`area` is the part of the window where the pages are shown."""
+        began = time.perf_counter()
         super().__init__(window)
         self._window = window
         self._area = area
@@ -88,15 +94,26 @@ class GuideOverlay(QWidget):
         self.bubble.next_button.clicked.connect(lambda _c=False: self.go(1))
         window.installEventFilter(self)
         self.setGeometry(window.rect())
+        # Keys must always reach the guide, even if the embedded popup grabs
+        # the focus when it is shown.
+        QApplication.instance().focusChanged.connect(self._focus_changed)
+        log.info("Guide: pages built in %d ms", (time.perf_counter() - began) * 1000)
+
+    def _focus_changed(self, _old, new) -> None:
+        if new is not None and new is not self and self.stage.isAncestorOf(new):
+            QTimer.singleShot(0, self.setFocus)
 
     # ----- showing -----
 
     def start(self) -> None:
         self.setGeometry(self._window.rect())
+        began = time.perf_counter()
         self.show()
         self.raise_()
         self.setFocus()
         self.show_step(0)
+        log.info("Guide: first step shown in %d ms",
+                 (time.perf_counter() - began) * 1000)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 (Qt's name)
         if watched is self._window and event.type() == QEvent.Type.Resize:
@@ -167,6 +184,10 @@ class GuideOverlay(QWidget):
 
     def close_guide(self) -> None:
         self._window.removeEventFilter(self)
+        try:
+            QApplication.instance().focusChanged.disconnect(self._focus_changed)
+        except (RuntimeError, TypeError):
+            pass
         self.hide()
         self.demo.close()
         self.closed.emit()

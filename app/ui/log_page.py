@@ -35,6 +35,7 @@ from app.infra.log_reader import (
 )
 from app.ui.theme import DARK
 from app.ui.widgets.choice import Choice
+from app.ui.widgets.page_header import INDENT, PageHeader
 from app.ui.widgets.common import plain_label
 
 _COLOURS = {WARNING: DARK["warning"], ERROR: DARK["error"]}
@@ -96,12 +97,15 @@ class LogPage(QWidget):
         self._shown = []            # the current page
         self._page = 0
         self._signature = None
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 22, 28, 22)
+        page = QVBoxLayout(self)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.setSpacing(0)
+        page.addWidget(PageHeader(self.tr("Logs")))
+        holder = QWidget()                 # the content, indented under the title
+        page.addWidget(holder, 1)
+        layout = QVBoxLayout(holder)
+        layout.setContentsMargins(28 + INDENT, 0, 28, 22)
         layout.setSpacing(10)
-        heading = QLabel(self.tr("Logs"))
-        heading.setObjectName("pageTitle")
-        layout.addWidget(heading)
         note = plain_label("muted")
         note.setText(self.tr(
             "Links and your Windows user name are shortened in the log, but "

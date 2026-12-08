@@ -311,8 +311,10 @@ class DemoPages:
             for widget in reversed(widgets):     # then only as far as needed
                 scroll.ensureWidgetVisible(widget, 0, 20)
             if pointer in ("up", "ul", "ur") or pointer.startswith("up_"):
-                top = min(w.mapTo(area._stack, QPoint(0, 0)).y() for w in widgets)
-                bar.setValue(max(bar.value(), min(bar.maximum(), top - 24)))
+                inside = [w for w in widgets if area._stack.isAncestorOf(w)]
+                if inside:              # (the source box is outside the stack)
+                    top = min(w.mapTo(area._stack, QPoint(0, 0)).y() for w in inside)
+                    bar.setValue(max(bar.value(), min(bar.maximum(), top - 24)))
             # The list of videos always shows its first videos.
             self.playlist.pages["youtube"].playlist_panel.scroll \
                 .verticalScrollBar().setValue(0)

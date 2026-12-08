@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtCore import QPoint, QEvent, Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QFileDialog,
@@ -23,6 +23,7 @@ from app.sites.registry import SOURCES
 from app.ui.dialogs import ChoiceDialog
 from app.ui.downloads_controller import DownloadsController
 from app.ui.widgets.choice import Choice
+from app.ui.widgets.page_header import PageHeader, add_section
 from app.ui.widgets.common import plain_label
 from app.ui.widgets.short_warning import ShortWarning
 
@@ -39,9 +40,14 @@ class SettingsPage(QWidget):
         super().__init__()
         self._settings = settings
         self._controller = controller
-        outer = QHBoxLayout(self)
+        page = QVBoxLayout(self)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.setSpacing(0)
+        page.addWidget(PageHeader(self.tr("Settings")))
+        outer = QHBoxLayout()
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
+        page.addLayout(outer, 1)
         self._sections: list[QLabel] = []
         # Quick links: a click scrolls to the section.
         self.nav = QListWidget()
@@ -59,17 +65,14 @@ class SettingsPage(QWidget):
         content = QWidget()
         scroll.setWidget(content)
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(28, 22, 28, 22)
+        layout.setContentsMargins(28, 6, 28, 22)
         layout.setSpacing(12)
-        heading = QLabel(self.tr("Settings"))
-        heading.setObjectName("pageTitle")
-        layout.addWidget(heading)
 
         # ----- Downloads -----
-        self._section(layout, self.tr("Downloads"))
+        body = self._section(layout, self.tr("Downloads"))
         folder_title = QLabel(self.tr("Default folder"))
         folder_title.setObjectName("videoTitle")
-        layout.addWidget(folder_title)
+        body.addWidget(folder_title)
         self.default_boxes: dict[str, Choice] = {}
         grid = QGridLayout()          # one row for each source in the registry
         grid.setHorizontalSpacing(10)
@@ -82,69 +85,69 @@ class SettingsPage(QWidget):
             self.default_boxes[source.id] = box
             grid.addWidget(QLabel(source.name), row, 0)
             grid.addWidget(box, row, 1)
-        layout.addLayout(grid)
+        body.addLayout(grid)
         folder_note = plain_label("muted")
         folder_note.setText(self.tr(
             "Where new downloads of each source start. Last used folder "
             "follows the folder you used last for that source. Changing the "
             "folder inside a download only affects that download."))
-        layout.addWidget(folder_note)
+        body.addWidget(folder_note)
 
         self.keep_history = QCheckBox(self.tr("Keep download history"))
         self.keep_history.toggled.connect(self._on_keep_history)
-        layout.addWidget(self.keep_history)
+        body.addWidget(self.keep_history)
         history_note = plain_label("muted")
         history_note.setText(self.tr(
             "Saved on this PC only. When off, finished downloads leave the list "
             "when you close the app. Unfinished ones are always saved."))
-        layout.addWidget(history_note)
+        body.addWidget(history_note)
 
         # ----- Formats -----
-        self._section(layout, self.tr("Formats"))
+        body = self._section(layout, self.tr("Formats"))
         self.audio_format = Choice()
         for kind in AUDIO_FORMATS:
             self.audio_format.addItem(LABELS[kind], kind)
         self.audio_format.currentIndexChanged.connect(self._on_audio_format)
-        layout.addLayout(self._row(self.tr("Audio format"), self.audio_format))
+        body.addLayout(self._row(self.tr("Audio format"), self.audio_format))
         self.video_format = Choice()
         for kind in VIDEO_FORMATS:
             self.video_format.addItem(LABELS[kind], kind)
         self.video_format.currentIndexChanged.connect(self._on_video_format)
-        layout.addLayout(self._row(self.tr("Video format"), self.video_format))
+        body.addLayout(self._row(self.tr("Video format"), self.video_format))
         format_note = plain_label("muted")
         format_note.setText(self.tr(
             "What new downloads are saved as. You can change it for each "
             "download. Original keeps the site's own format. Sites with no "
             "audio-only file give MP3 when the audio format is Original."))
-        layout.addWidget(format_note)
+        body.addWidget(format_note)
 
         # ----- Playlists -----
-        self._section(layout, self.tr("Playlists"))
+        body = self._section(layout, self.tr("Playlists"))
         self.page_size = Choice()
         for count in PAGE_CHOICES:
             self.page_size.addItem(str(count), count)
         self.page_size.currentIndexChanged.connect(self._on_page_size)
-        layout.addLayout(self._row(
+        body.addLayout(self._row(
             self.tr("Videos per page in a playlist"), self.page_size))
 
         self.details_wait = QCheckBox(self.tr(
             "Wait a few seconds between reading videos' details"))
         self.details_wait.toggled.connect(self._on_details_wait)
-        layout.addWidget(self.details_wait)
+        body.addWidget(self.details_wait)
         self.details_warning = ShortWarning(
             self.tr("Reading many videos quickly makes a temporary block more likely."),
             self.tr("In a playlist, \"Read exact qualities and size\" asks the "
                     "website about one video. With this on, the app waits 5 "
                     "seconds after one read before the next one starts. Turn it "
                     "off only if you read a few videos at a time."))
-        layout.addWidget(self.details_warning)
+        body.addWidget(self.details_warning)
 
         # ----- Connection and safety -----
-        self._section(layout, self.tr("Connection and safety"))
+        body = self._section(layout, self.tr("Connection and safety"))
         self.auto_retry = QCheckBox(
             self.tr("Retry downloads automatically after network problems"))
         self.auto_retry.toggled.connect(self._on_auto_retry)
-        layout.addWidget(self.auto_retry)
+        body.addWidget(self.auto_retry)
         self.retry_warning = ShortWarning(
             self.tr("If a VPN or proxy drops, a retry may expose your IP address."),
             self.tr(
@@ -156,35 +159,35 @@ class SettingsPage(QWidget):
                 "The app can't tell whether a VPN or proxy has dropped. It never "
                 "changes your connection setting, but a retry may then use your "
                 "own IP address. Turn this on only if that is safe for you."))
-        layout.addWidget(self.retry_warning)
+        body.addWidget(self.retry_warning)
 
         self.direct = QCheckBox(
             self.tr("Use the Direct connection for YouTube by default"))
         self.direct.toggled.connect(self._on_direct)
-        layout.addWidget(self.direct)
+        body.addWidget(self.direct)
         self.direct_warning = ShortWarning(
             self.tr("Direct may expose your own IP address."),
             self.tr("Direct skips your system proxy or VPN settings, so YouTube "
                     "sees your own IP address. With this on, the YouTube page "
                     "starts with Direct selected. You can still change the "
                     "connection for a single download."))
-        layout.addWidget(self.direct_warning)
+        body.addWidget(self.direct_warning)
 
         self.gap = Choice()
         for seconds in GAP_CHOICES:
             self.gap.addItem(self.tr("{} seconds").format(seconds), seconds)
         self.gap.currentIndexChanged.connect(self._on_gap)
-        layout.addLayout(self._row(
+        body.addLayout(self._row(
             self.tr("Wait between downloads from the same website"), self.gap))
         self.gap_warning = ShortWarning(
             self.tr("Short waits make a temporary block more likely."),
             self.tr("Websites may block a connection that asks for many videos "
                     "close together. A longer wait is safer, especially for "
                     "playlists."))
-        layout.addWidget(self.gap_warning)
+        body.addWidget(self.gap_warning)
 
         # ----- Data -----
-        self._section(layout, self.tr("Data"))
+        body = self._section(layout, self.tr("Data"))
         data_row = QHBoxLayout()
         data_row.setSpacing(10)
         self.clear_history_button = QPushButton(self.tr("Clear history"))
@@ -194,11 +197,11 @@ class SettingsPage(QWidget):
         self.reset_button.clicked.connect(lambda _c=False: self._reset())
         data_row.addWidget(self.reset_button)
         data_row.addStretch(1)
-        layout.addLayout(data_row)
+        body.addLayout(data_row)
         self.data_note = plain_label("muted")
         self.data_note.setText(self.tr(
             "Neither one touches downloaded files, and unfinished downloads stay."))
-        layout.addWidget(self.data_note)
+        body.addWidget(self.data_note)
 
         note = QLabel(self.tr("More settings, including the theme, are coming later."))
         note.setObjectName("muted")
@@ -217,12 +220,12 @@ class SettingsPage(QWidget):
         self._load_values()
         self.nav.setCurrentRow(0)
 
-    def _section(self, layout: QVBoxLayout, title: str) -> None:
-        label = QLabel(title)
-        label.setObjectName("sectionTitle")
-        layout.addWidget(label)
+    def _section(self, layout: QVBoxLayout, title: str) -> QVBoxLayout:
+        """Add a section title; returns the layout for the section's content."""
+        label, body = add_section(layout, title, first=not self._sections)
         self._sections.append(label)
         self.nav.addItem(title)
+        return body
 
     def _go_to_section(self, row: int) -> None:
         if 0 <= row < len(self._sections):
@@ -311,7 +314,8 @@ class SettingsPage(QWidget):
         """Everything from the last section's title down, plus the room, is as
         tall as the visible area: the title can reach the top."""
         last = self._sections[-1]
-        used = self._end.geometry().bottom() + self._bottom_margin - last.y()
+        end = self._end.mapTo(self._content, QPoint(0, self._end.height())).y()
+        used = end + self._bottom_margin - last.y()
         wanted = max(0, self.scroll.viewport().height() - used)
         if wanted != self._tail.height():
             self._tail.setFixedHeight(wanted)

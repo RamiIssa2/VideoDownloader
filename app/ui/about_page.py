@@ -6,11 +6,11 @@ import os
 import time
 from datetime import datetime
 
-from PySide6.QtCore import QTimer, QUrl, Signal
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QCheckBox, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout,
-    QWidget)
+    QCheckBox, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton,
+    QScrollArea, QVBoxLayout, QWidget)
 
 from app.core.models import ConnectionMode
 from app.infra import updates
@@ -18,6 +18,7 @@ from app.infra.settings import Settings
 from app.ui.update_worker import UpdateWorker
 from app.ui.widgets.choice import Choice
 from app.ui.widgets.common import plain_label
+from app.ui.widgets.page_header import PageHeader, add_section
 from app.ui.widgets.short_warning import ShortWarning
 from app.version import APP_NAME, APP_VERSION
 
@@ -42,17 +43,23 @@ class AboutPage(QWidget):
         self.worker.check_failed.connect(self._on_check_failed)
         self.worker.finished.connect(self._on_finished)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
-        layout.setSpacing(10)
-        title = QLabel(APP_NAME)
-        title.setObjectName("sectionTitle")
-        layout.addWidget(title)
+        page = QVBoxLayout(self)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.setSpacing(0)
+        page.addWidget(PageHeader(self.tr("About")))
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        page.addWidget(scroll, 1)
+        content = QWidget()
+        scroll.setWidget(content)
+        root = QVBoxLayout(content)
+        root.setContentsMargins(28, 6, 28, 24)
+        root.setSpacing(12)
+        _title, layout = add_section(root, APP_NAME, first=True)
         layout.addWidget(QLabel(self.tr("Version {}").format(APP_VERSION)))
-
-        heading = QLabel(self.tr("yt-dlp"))
-        heading.setObjectName("sectionTitle")
-        layout.addWidget(heading)
+        _title, layout = add_section(root, self.tr("yt-dlp"), first=False)
         self.version_label = QLabel("")
         layout.addWidget(self.version_label)
 
@@ -116,7 +123,7 @@ class AboutPage(QWidget):
         self.folder_button = QPushButton(self.tr("Open tools folder"))
         self.folder_button.clicked.connect(lambda _c=False: self._open_tools())
         layout.addWidget(self.folder_button)
-        layout.addStretch(1)
+        root.addStretch(1)
         self._load()
         self.worker.read_versions()      # also sets the dot at the start
 
