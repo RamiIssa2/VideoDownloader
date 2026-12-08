@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.ui.theme import DARK
+from app.ui.theme import COLORS
 from app.ui.widgets.elided_label import ElidedLabel
 from app.ui.widgets.group_paint import HEADER_LINE_WIDTH, GroupPainted
 
@@ -26,7 +26,7 @@ class GroupHeader(GroupPainted):
 
     def __init__(self, cancel_text: str) -> None:
         super().__init__()
-        self.set_group(DARK["group_head"], HEADER_LINE_WIDTH, DARK["accent_hover"])
+        self.set_group(COLORS["group_head"], HEADER_LINE_WIDTH, COLORS["accent_hover"])
         layout = QHBoxLayout(self)
         layout.setContentsMargins(10, 0, 12, 0)
         layout.setSpacing(10)

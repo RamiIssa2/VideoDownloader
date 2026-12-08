@@ -6,7 +6,7 @@ import html
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QVBoxLayout, QWidget
 
-from app.ui.theme import DARK
+from app.ui.theme import COLORS, notifier
 from app.ui.widgets.common import WrapLabel
 
 
@@ -50,6 +50,7 @@ class ShortWarning(QWidget):
         inside.addWidget(self.details_label)
         column.addWidget(self.frame)
         self._render()
+        notifier.changed.connect(self._render)      # the link's colour
 
     def _toggle(self, link: str) -> None:
         self.set_expanded(not self.expanded)
@@ -76,5 +77,5 @@ class ShortWarning(QWidget):
             return
         name = self.tr("See less") if self.expanded else self.tr("See more")
         self.label.setText(
-            f'{text} <a href="toggle" style="color:{DARK["accent_hover"]}; '
+            f'{text} <a href="toggle" style="color:{COLORS["accent_hover"]}; '
             f'text-decoration:none; font-weight:600">{html.escape(name)}</a>')

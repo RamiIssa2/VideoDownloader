@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 from app.ui.guide.bubble import Bubble, Tag
 from app.ui.guide.demo import DemoPages
 from app.ui.help_content import GUIDE, KINDS, Section, Step
-from app.ui.theme import DARK
+from app.ui.theme import COLORS
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ class _Dim(QWidget):
             cut.addRoundedRect(QRectF(hole), 6, 6)
             path = path.subtracted(cut)
         painter.fillPath(path, QColor(0, 0, 0, 175))
-        painter.setPen(QPen(QColor(DARK["accent"]), 2))
+        painter.setPen(QPen(QColor(COLORS["accent"]), 2))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         for frame in self.frames:
             painter.drawRoundedRect(QRectF(frame).adjusted(1, 1, -1, -1), 6, 6)

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolButton, QWi
 
 from app.core.formatting import elide_text
 from app.ui.icons import icon
-from app.ui.theme import DARK
+from app.ui.theme import COLORS
 from app.ui.widgets.group_paint import GroupPainted
 
 
@@ -48,7 +48,7 @@ class _NameLabel(QLabel):
         font = self.font()
         font.setUnderline(self._hover)
         painter.setFont(font)
-        painter.setPen(DARK["text"])
+        painter.setPen(COLORS["text"])
         painter.drawText(self.rect(), Qt.AlignmentFlag.AlignLeft
                          | Qt.AlignmentFlag.AlignVCenter, self.shown_text())
 

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QApplication, QProxyStyle, QStyle
 
 # Small images the style sheet needs. Qt wants forward slashes, and picks the
@@ -13,16 +13,43 @@ DARK = {
     "window": "#1e1f22", "sidebar": "#17181a", "field": "#2b2d31",
     "border": "#3f4147", "text": "#e3e5e8", "muted": "#9a9da3",
     "accent": "#3b82f6", "accent_hover": "#5a97f7", "button": "#35373c",
-    "warning": "#f0b35a", "warning_soft": "#f7d6a3", "error": "#e5736b", "paused": "#6e727a", "hover": "#41444b",
+    "warning": "#f0b35a", "warning_soft": "#f7d6a3", "error": "#e5736b",
+    "paused": "#6e727a", "hover": "#41444b",
     "scroll": "#52555c", "scroll_hover": "#767a83",
     "group_tint": "#25272c", "group_head": "#2f3238", "nav": "#1b1c1f",
 }
 
+LIGHT = {
+    "window": "#f5f6f8", "sidebar": "#e4e7ec", "field": "#ffffff",
+    "border": "#c8ccd4", "text": "#1f2328", "muted": "#5d6570",
+    "accent": "#2563eb", "accent_hover": "#1d4ed8", "button": "#e8eaef",
+    "warning": "#9a5a00", "warning_soft": "#b9791c", "error": "#c0362c",
+    "paused": "#9aa1ab", "hover": "#dde1e8",
+    "scroll": "#b6bbc4", "scroll_hover": "#8d939d",
+    "group_tint": "#edeff3", "group_head": "#e0e4eb", "nav": "#eceef2",
+}
+
+# The colours in use now. Code that paints by itself reads this when it paints,
+# so a change of theme shows at once.
+COLORS: dict[str, str] = dict(DARK)
+
+SIZES = {"small": 9, "normal": 10, "large": 11}        # the text size, in points
+THEMES = ("dark", "light", "system")
+
+
+class _Notifier(QObject):
+    """Tells the widgets that draw their own colours (or icons) to redraw."""
+    changed = Signal()
+
+
+notifier = _Notifier()
+_state = {"mode": "dark", "size": "normal", "connected": False, "styled": False}
+
 _TEMPLATE = """
-QWidget {{ background: {window}; color: {text}; font-size: 10pt; }}
+QWidget {{ background: {window}; color: {text}; font-size: {size}pt; }}
 QLabel, QToolButton {{ background: transparent; }}
-QLabel#pageTitle {{ font-size: 18pt; font-weight: 600; }}
-QLabel#sectionTitle {{ font-size: 12pt; font-weight: 600; margin-top: 10px; }}
+QLabel#pageTitle {{ font-size: {title}pt; font-weight: 600; }}
+QLabel#sectionTitle {{ font-size: {heading}pt; font-weight: 600; margin-top: 10px; }}
 QLabel#videoTitle {{ font-weight: 600; }}
 QLabel#muted {{ color: {muted}; }}
 QLabel#warning {{ color: {warning}; }}
@@ -123,8 +150,45 @@ class _ListStyle(QProxyStyle):
         return super().styleHint(hint, option, widget, returnData)
 
 
-def apply_theme(app: QApplication, colors: dict[str, str] = DARK) -> None:
-    app.setStyle(_ListStyle("Fusion"))
-    # Also asks Windows for a dark title bar.
-    app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
-    app.setStyleSheet(_TEMPLATE.format(**colors, assets=_ASSETS))
+def _wants_dark(app: QApplication, mode: str) -> bool:
+    """Tell Qt (and Windows, for the title bar) which scheme is wanted. System
+    follows Windows."""
+    hints = app.styleHints()
+    if mode == "system":
+        hints.setColorScheme(Qt.ColorScheme.Unknown)
+        return hints.colorScheme() != Qt.ColorScheme.Light
+    dark = mode != "light"
+    hints.setColorScheme(Qt.ColorScheme.Dark if dark else Qt.ColorScheme.Light)
+    return dark
+
+
+def _system_changed(app: QApplication) -> None:
+    if _state["mode"] != "system":
+        return
+    dark = app.styleHints().colorScheme() != Qt.ColorScheme.Light
+    if dark != (COLORS["window"] == DARK["window"]):
+        apply_theme(app, "system", _state["size"])
+
+
+def apply_theme(app: QApplication, mode: str = "dark",
+                size: str = "normal") -> None:
+    """mode: dark, light or system; size: small, normal or large. Can be called
+    again at any time: the whole window changes at once."""
+    mode = mode if mode in THEMES else "dark"
+    size = size if size in SIZES else "normal"
+    _state["mode"], _state["size"] = mode, size
+    if not _state["styled"]:
+        _state["styled"] = True
+        app.setStyle(_ListStyle("Fusion"))
+    dark = _wants_dark(app, mode)
+    COLORS.clear()
+    COLORS.update(DARK if dark else LIGHT)
+    points = SIZES[size]
+    app.setStyleSheet(_TEMPLATE.format(
+        **COLORS, assets=_ASSETS, size=points, title=points + 8,
+        heading=points + 2))
+    if not _state["connected"]:
+        _state["connected"] = True
+        app.styleHints().colorSchemeChanged.connect(
+            lambda _scheme: _system_changed(app))
+    notifier.changed.emit()

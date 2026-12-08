@@ -34,7 +34,7 @@ from app.engine.errors import ErrorKind
 from app.ui.dialogs import ChoiceDialog, DetailsDialog
 from app.ui.downloads_controller import DownloadsController
 from app.ui.icons import icon
-from app.ui.theme import DARK
+from app.ui.theme import COLORS, notifier
 from app.ui.widgets.common import plain_label
 from app.ui.widgets.filter_bar import FilterBar
 from app.ui.widgets.floating import FloatingPanel
@@ -137,7 +137,7 @@ class _RowWidgets:
         if grouped:
             # The videos of a playlist: a light tint, and a blue line down the
             # left edge that joins them to their header.
-            tint = DARK["group_tint"]
+            tint = COLORS["group_tint"]
             first_cell.set_group(tint, LINE_WIDTH)
             for widget in (second_cell, status, percent_cell, self.name_cell):
                 widget.set_group(tint)
@@ -166,7 +166,7 @@ class _RowWidgets:
         grey = row.bar is Bar.PAUSED
         if grey is not self.grey:
             self.grey = grey
-            color = DARK["paused"] if grey else DARK["accent"]
+            color = COLORS["paused"] if grey else COLORS["accent"]
             self.bar.setStyleSheet(
                 f"QProgressBar::chunk {{ background: {color}; }}")
 
@@ -280,11 +280,17 @@ class DownloadsPage(QWidget):
         layout.addWidget(self._stretch, 1)
 
         controller.changed.connect(self.refresh)
+        notifier.changed.connect(self._theme_changed)
         controller.message.connect(self.show_message)
         self.show_message("")
         self.check_files()
 
     # ----- showing -----
+
+    def _theme_changed(self) -> None:
+        """The rows hold colours and icons of the old theme: build them again."""
+        self._order = None
+        self.refresh()
 
     def show_message(self, text: str) -> None:
         self.toast.show_text(text)
@@ -346,7 +352,7 @@ class DownloadsPage(QWidget):
                     self, self.table, index, entry.record_id,
                     grouped=entry.group is not None)
         self.table.set_row_tints({
-            index: DARK["group_head"] if entry.is_header else DARK["group_tint"]
+            index: COLORS["group_head"] if entry.is_header else COLORS["group_tint"]
             for index, entry in enumerate(entries) if entry.group is not None})
         # A fold remembered for a group that is gone is forgotten.
         if not self._collapsed <= set(self._headers):

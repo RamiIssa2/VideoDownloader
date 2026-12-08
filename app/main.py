@@ -30,11 +30,10 @@ def main() -> int:
 
     app = QApplication(sys.argv)
     app.setApplicationName("Video Downloader")
-    apply_theme(app)
-
     settings_file = default_settings_file()
-    engine = YtDlpEngine(TOOLS_DIR)
     settings = Settings(settings_file)
+    apply_theme(app, settings.theme, settings.text_size)
+    engine = YtDlpEngine(TOOLS_DIR)
     manager = DownloadManager(
         engine, HistoryStore(settings_file.with_name("downloads.db")), settings)
     # Also takes over the unfinished download saved by the previous version.

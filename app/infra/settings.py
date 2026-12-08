@@ -76,6 +76,26 @@ class Settings:
     # ----- yt-dlp update check
 
     @property
+    def theme(self) -> str:
+        """dark (the default), light, or system (follows Windows)."""
+        value = self._read().get("theme")
+        return value if value in ("dark", "light", "system") else "dark"
+
+    @theme.setter
+    def theme(self, value: str) -> None:
+        self._write("theme", value if value in ("dark", "light", "system") else "dark")
+
+    @property
+    def text_size(self) -> str:
+        value = self._read().get("text_size")
+        return value if value in ("small", "normal", "large") else "normal"
+
+    @text_size.setter
+    def text_size(self, value: str) -> None:
+        self._write("text_size",
+                    value if value in ("small", "normal", "large") else "normal")
+
+    @property
     def auto_update_check(self) -> bool:
         return self._read().get("auto_update_check") is True      # off at first
 

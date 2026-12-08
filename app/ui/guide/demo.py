@@ -30,6 +30,7 @@ from app.engine.ytdlp import YtDlpEngine
 from app.infra.paths import TOOLS_DIR
 from app.infra.settings import Settings
 from app.ui.download_area import DownloadArea
+from app.ui.theme import COLORS
 from app.ui.downloads_page import _SPEED, _TIME, DownloadsPage
 
 DEMO_LINK = "https://www.youtube.com/watch?v=EXAMPLE"
@@ -156,12 +157,14 @@ class DemoPages:
         box.addButton(box.tr("Close"), QMessageBox.ButtonRole.RejectRole)
         frame = QFrame()
         frame.setObjectName("guidePopup")
-        frame.setStyleSheet("QFrame#guidePopup { border: 1px solid #3f4147; }")
+        frame.setStyleSheet(
+            f"QFrame#guidePopup {{ border: 1px solid {COLORS['border']}; }}")
         column = QVBoxLayout(frame)
         column.setContentsMargins(1, 1, 1, 1)
         column.setSpacing(0)
         title = QLabel(box.tr("Video or playlist"))
-        title.setStyleSheet("background: #2b2d31; padding: 8px 12px; border: none;")
+        title.setStyleSheet(
+            f"background: {COLORS['field']}; padding: 8px 12px; border: none;")
         column.addWidget(title)
         column.addWidget(box)
         return frame

@@ -33,12 +33,12 @@ from app.infra.log_reader import (
     signature,
     sort_entries,
 )
-from app.ui.theme import DARK
+from app.ui.theme import COLORS, notifier
 from app.ui.widgets.choice import Choice
 from app.ui.widgets.page_header import INDENT, PageHeader
 from app.ui.widgets.common import plain_label
 
-_COLOURS = {WARNING: DARK["warning"], ERROR: DARK["error"]}
+_COLOUR_KEYS = {WARNING: "warning", ERROR: "error"}
 
 
 class TypeFilter(QPushButton):
@@ -95,6 +95,7 @@ class LogPage(QWidget):
         self._entries = []          # all entries, oldest first
         self._results = []          # filtered and sorted
         self._shown = []            # the current page
+        notifier.changed.connect(self._recolour)
         self._page = 0
         self._signature = None
         page = QVBoxLayout(self)
@@ -217,6 +218,14 @@ class LogPage(QWidget):
         self._page += step
         self._show_page()
 
+    def _recolour(self) -> None:
+        """The theme changed: the warning and error colours are new."""
+        for row, entry in enumerate(self._shown):
+            key = _COLOUR_KEYS.get(entry.group)
+            item = self.table.item(row, 1)
+            if key and item is not None:
+                item.setForeground(QColor(COLORS[key]))
+
     def _show_page(self) -> None:
         pages = page_count(len(self._results))
         self._page = min(max(0, self._page), pages - 1)
@@ -228,9 +237,9 @@ class LogPage(QWidget):
             for column, text in enumerate(
                     (entry.when, entry.level.title(), entry.first_line)):
                 item = QTableWidgetItem(text)
-                colour = _COLOURS.get(entry.group)
-                if colour and column == 1:
-                    item.setForeground(QColor(colour))
+                key = _COLOUR_KEYS.get(entry.group)
+                if key and column == 1:
+                    item.setForeground(QColor(COLORS[key]))
                 self.table.setItem(row, column, item)
         self.table.setUpdatesEnabled(True)
         self.detail.clear()

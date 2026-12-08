@@ -9,7 +9,7 @@ from functools import lru_cache
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 
-from app.ui.theme import DARK
+from app.ui.theme import COLORS, notifier
 
 _SIZE = 40  # drawn large, then scaled down, so edges stay smooth
 
@@ -23,7 +23,7 @@ def _draw(paint) -> QIcon:
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    pen = QPen(QColor(DARK["text"]), 3.5)
+    pen = QPen(QColor(COLORS["text"]), 3.5)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     painter.setPen(pen)
@@ -33,7 +33,7 @@ def _draw(paint) -> QIcon:
 
 
 def _fill(painter) -> None:
-    painter.setBrush(QColor(DARK["text"]))
+    painter.setBrush(QColor(COLORS["text"]))
 
 
 def _cancel(p) -> None:
@@ -89,9 +89,9 @@ def _info(p) -> None:
 
 def _youtube(p) -> None:
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(DARK["border"]))
+    p.setBrush(QColor(COLORS["border"]))
     p.drawRoundedRect(QRectF(2, 7, 36, 26), 6, 6)
-    p.setPen(QColor(DARK["text"]))
+    p.setPen(QColor(COLORS["text"]))
     font = p.font()
     font.setPixelSize(18)
     font.setBold(True)
@@ -101,7 +101,7 @@ def _youtube(p) -> None:
 
 def _web(p) -> None:
     """A globe."""
-    p.setPen(QPen(QColor(DARK["muted"]), 2.5))
+    p.setPen(QPen(QColor(COLORS["muted"]), 2.5))
     p.drawEllipse(QRectF(7, 7, 26, 26))
     p.drawEllipse(QRectF(15, 7, 10, 26))
     p.drawLine(QPointF(7, 20), QPointF(33, 20))
@@ -118,3 +118,6 @@ _ICONS = {
 def icon(name: str) -> QIcon:
     """Call only after the QApplication exists."""
     return _draw(_ICONS.get(name, _web))
+
+
+notifier.changed.connect(icon.cache_clear)     # drawn again in the new colours

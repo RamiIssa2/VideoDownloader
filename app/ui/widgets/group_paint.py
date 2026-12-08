@@ -7,7 +7,7 @@ again (folding and unfolding a group)."""
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QWidget
 
-from app.ui.theme import DARK
+from app.ui.theme import COLORS
 
 LINE_WIDTH = 3          # a video's line
 HEADER_LINE_WIDTH = 5   # the header's line is thicker and a little lighter
@@ -18,7 +18,7 @@ class GroupPainted(QWidget):
         super().__init__()
         self._tint: QColor | None = None
         self._line = 0
-        self._line_color = QColor(DARK["accent"])
+        self._line_color = QColor(COLORS["accent"])
 
     def set_group(self, tint: str | None, line: int = 0,
                   line_color: str | None = None) -> None:
@@ -26,7 +26,7 @@ class GroupPainted(QWidget):
         width of the blue line on the left edge (0: none)."""
         self._tint = QColor(tint) if tint else None
         self._line = line
-        self._line_color = QColor(line_color or DARK["accent"])
+        self._line_color = QColor(line_color or COLORS["accent"])
         self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802

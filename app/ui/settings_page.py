@@ -4,6 +4,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QPoint, QEvent, Qt, QTimer
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QFileDialog,
     QFrame,
@@ -22,6 +23,7 @@ from app.infra.settings import Settings
 from app.sites.registry import SOURCES
 from app.ui.dialogs import ChoiceDialog
 from app.ui.downloads_controller import DownloadsController
+from app.ui.theme import apply_theme
 from app.ui.widgets.choice import Choice
 from app.ui.widgets.page_header import PageHeader, add_section
 from app.ui.widgets.common import plain_label
@@ -186,6 +188,25 @@ class SettingsPage(QWidget):
                     "playlists."))
         body.addWidget(self.gap_warning)
 
+        # ----- Appearance -----
+        body = self._section(layout, self.tr("Appearance"))
+        self.theme = Choice()
+        for key, name in (("dark", self.tr("Dark")), ("light", self.tr("Light")),
+                          ("system", self.tr("System"))):
+            self.theme.addItem(name, key)
+        self.theme.currentIndexChanged.connect(self._on_appearance)
+        body.addLayout(self._row(self.tr("Theme"), self.theme))
+        theme_note = plain_label("muted")
+        theme_note.setText(self.tr(
+            "System follows the Windows setting and changes with it."))
+        body.addWidget(theme_note)
+        self.text_size = Choice()
+        for key, name in (("small", self.tr("Small")), ("normal", self.tr("Normal")),
+                          ("large", self.tr("Large"))):
+            self.text_size.addItem(name, key)
+        self.text_size.currentIndexChanged.connect(self._on_appearance)
+        body.addLayout(self._row(self.tr("Text size"), self.text_size))
+
         # ----- Data -----
         body = self._section(layout, self.tr("Data"))
         data_row = QHBoxLayout()
@@ -203,11 +224,7 @@ class SettingsPage(QWidget):
             "Neither one touches downloaded files, and unfinished downloads stay."))
         body.addWidget(self.data_note)
 
-        note = QLabel(self.tr("More settings, including the theme, are coming later."))
-        note.setObjectName("muted")
-        note.setWordWrap(True)
-        layout.addWidget(note)
-        self._end = note
+        self._end = self.data_note
         # Room below the last section, so every section can be scrolled to the
         # top. It follows the real layout: whenever the content changes (a
         # warning appears, the window is resized) the room is worked out again.
@@ -273,6 +290,15 @@ class SettingsPage(QWidget):
             return
         self._settings.set_default_folder(source_id, value or None)
 
+    def _on_appearance(self) -> None:
+        self._settings.theme = self.theme.currentData()
+        self._settings.text_size = self.text_size.currentData()
+        self._apply_appearance()
+
+    def _apply_appearance(self) -> None:
+        apply_theme(QApplication.instance(), self._settings.theme,
+                    self._settings.text_size)
+
     def _on_direct(self, enabled: bool) -> None:
         self._settings.youtube_remember_direct = enabled
         self.direct_warning.setVisible(enabled)
@@ -282,7 +308,7 @@ class SettingsPage(QWidget):
         s = self._settings
         widgets = (self.keep_history, self.audio_format, self.video_format,
                    self.page_size, self.details_wait, self.auto_retry, self.gap,
-                   self.direct)
+                   self.direct, self.theme, self.text_size)
         for widget in widgets:
             widget.blockSignals(True)
         self.direct.setChecked(s.youtube_remember_direct)
@@ -294,6 +320,8 @@ class SettingsPage(QWidget):
         self.details_wait.setChecked(s.details_wait)
         self.auto_retry.setChecked(s.auto_retry)
         self._select(self.gap, s.gap_seconds)
+        self._select(self.theme, s.theme)
+        self._select(self.text_size, s.text_size)
         for widget in widgets:
             widget.blockSignals(False)
         self.details_warning.setVisible(not s.details_wait)
@@ -358,6 +386,7 @@ class SettingsPage(QWidget):
             self._settings.reset()
             self._controller.manager.set_keep_history(self._settings.keep_history)
             self._load_values()
+            self._apply_appearance()
             self.data_note.setText(self.tr("Settings were reset."))
 
     @staticmethod

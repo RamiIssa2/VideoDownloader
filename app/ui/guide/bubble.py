@@ -11,7 +11,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from app.ui.help_content import CORNERS, EDGES
-from app.ui.theme import DARK
+from app.ui.theme import COLORS
 from app.ui.widgets.common import WrapLabel
 
 TAIL = 12           # length of the triangle
@@ -102,8 +102,8 @@ class Pointed(QWidget):
         else:
             path = self._body(body, "")
             path = path.united(self._triangle(body))
-        painter.setBrush(QColor(DARK["field"]))
-        painter.setPen(QPen(QColor(DARK["accent"]), 2))
+        painter.setBrush(QColor(COLORS["field"]))
+        painter.setPen(QPen(QColor(COLORS["accent"]), 2))
         painter.drawPath(path)
 
     def _triangle(self, body: QRectF) -> QPainterPath:

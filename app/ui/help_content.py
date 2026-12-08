@@ -52,6 +52,10 @@ HELP = [
      "The old version is kept as a backup, and Restore version puts it back. "
      "An automatic check can be turned on in About; it is off at first. "
      "Updates can't run while a download is running."),
+    ("Appearance",
+     "Settings has a Theme (Dark, Light or System) and a Text size (Small, "
+     "Normal or Large). They change the whole app at once. System follows "
+     "the Windows setting, and changes when Windows changes."),
     ("Files, logs and settings",
      "Downloads go to the folder you choose. The Logs page shows what the app "
      "did, to help find problems. Remove personal details before sharing a "
@@ -195,7 +199,8 @@ GUIDE = [
              "Remove personal details before sharing a log."),
         Step("downloads", "nav_settings", "left", "Settings",
              "Your usual folders and formats, the playlist options, the "
-             "connection and safety choices, and clearing the history."),
+             "connection and safety choices, the theme and text size, and "
+             "clearing the history."),
         Step("downloads", "nav_help", "left", "Help",
              "Short explanations, and this guide again whenever you want it."),
         Step("downloads", "nav_about", "left", "About",
