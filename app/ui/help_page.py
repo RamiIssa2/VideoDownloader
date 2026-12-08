@@ -1,0 +1,105 @@
+"""The Help page: short sections with quick links, and a button that shows the
+first-run guide again."""
+
+import html
+
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QListWidget, QPushButton, QScrollArea,
+    QVBoxLayout, QWidget)
+
+from app.ui.help_content import HELP
+
+
+def _paragraphs(text: str) -> str:
+    return "".join(f"<p>{html.escape(p)}</p>" for p in text.split("\n\n"))
+
+
+class HelpPage(QWidget):
+    guide_requested = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.nav = QListWidget()
+        self.nav.setObjectName("sectionNav")
+        self.nav.setFixedWidth(190)
+        self.nav.setFrameShape(QFrame.Shape.NoFrame)
+        outer.addWidget(self.nav)
+
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        outer.addWidget(self.scroll)
+        content = QWidget()
+        self.scroll.setWidget(content)
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setSpacing(6)
+
+        self.guide_button = QPushButton(self.tr("Show the guide again"))
+        self.guide_button.clicked.connect(lambda _c=False: self.guide_requested.emit())
+        row = QHBoxLayout()
+        row.addWidget(self.guide_button)
+        row.addStretch(1)
+        layout.addLayout(row)
+
+        self._titles: list[QLabel] = []
+        for title, text in HELP:
+            label = QLabel(self.tr(title))
+            label.setObjectName("sectionTitle")
+            layout.addWidget(label)
+            body = QLabel(_paragraphs(self.tr(text)))
+            body.setTextFormat(Qt.TextFormat.RichText)
+            body.setWordWrap(True)
+            layout.addWidget(body)
+            self._body_end = body
+            self._titles.append(label)
+            self.nav.addItem(self.tr(title))
+        # Room below the last section so that every title can reach the top.
+        self._tail = QWidget()
+        layout.addWidget(self._tail)
+        self._content = content
+        self._bottom_margin = layout.contentsMargins().bottom()
+        content.installEventFilter(self)
+        self.nav.currentRowChanged.connect(self._go_to)
+        self.scroll.verticalScrollBar().valueChanged.connect(self._scrolled)
+        self.nav.setCurrentRow(0)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 (Qt's name)
+        if watched is self._content and event.type() in (
+                QEvent.Type.LayoutRequest, QEvent.Type.Resize):
+            QTimer.singleShot(0, self._fit_tail)
+        return super().eventFilter(watched, event)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self._fit_tail)
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+        super().showEvent(event)
+        QTimer.singleShot(0, self._fit_tail)
+
+    def _fit_tail(self) -> None:
+        last = self._titles[-1]
+        used = self._body_end.geometry().bottom() + self._bottom_margin - last.y()
+        wanted = max(0, self.scroll.viewport().height() - used)
+        if wanted != self._tail.height():
+            self._tail.setFixedHeight(wanted)
+
+    def _scrolled(self, value: int) -> None:
+        current = 0
+        for index, label in enumerate(self._titles):
+            if label.y() <= value + 40:
+                current = index
+        if self.nav.currentRow() != current:
+            self.nav.blockSignals(True)
+            self.nav.setCurrentRow(current)
+            self.nav.blockSignals(False)
+
+    def _go_to(self, row: int) -> None:
+        if 0 <= row < len(self._titles):
+            self.scroll.verticalScrollBar().setValue(self._titles[row].y())

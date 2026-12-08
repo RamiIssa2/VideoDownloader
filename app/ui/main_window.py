@@ -25,6 +25,8 @@ from app.infra.paths import LOGS_DIR
 from app.ui.log_page import LogPage
 from app.infra.paths import TOOLS_DIR
 from app.ui.about_page import AboutPage
+from app.ui.guide.overlay import GuideOverlay
+from app.ui.help_page import HelpPage
 from app.ui.settings_page import SettingsPage
 from app.ui.widgets.floating import FloatingPanel
 
@@ -73,9 +75,13 @@ class MainWindow(QMainWindow):
         self._add_page(self.tr("Logs"), LogPage(LOGS_DIR), self._bottom)
         self._add_page(self.tr("Settings"),
                        SettingsPage(settings, self.controller), self._bottom)
+        self.help = HelpPage()
+        self._add_page(self.tr("Help"), self.help, self._bottom)
         self.about = AboutPage(settings, TOOLS_DIR, self.controller)
         self._add_page(self.tr("About"), self.about, self._bottom)
         self._about_button = self._buttons.buttons()[-1]
+        self._settings = settings
+        self.help.guide_requested.connect(self.show_guide)
         self._dot = QLabel(self._about_button)
         self._dot.setObjectName("updateDot")
         self._dot.setFixedSize(6, 6)
@@ -95,6 +101,23 @@ class MainWindow(QMainWindow):
         self.about.notice.connect(self.floating.toast.show_text)
         # The automatic check (if switched on and due) runs shortly after start.
         QTimer.singleShot(3000, self.about.auto_check_if_due)
+        if not settings.guide_seen:
+            QTimer.singleShot(600, self.show_guide)
+
+    def show_guide(self) -> None:
+        if getattr(self, "_guide", None) is not None:
+            return
+        keys = ("downloads", "logs", "settings", "help", "about")
+        nav = {f"nav_{key}": button
+               for key, button in zip(keys, self._buttons.buttons())}
+        guide = GuideOverlay(self, self._pages, nav=nav)
+        guide.closed.connect(self._guide_closed)
+        self._guide = guide
+        guide.start()
+
+    def _guide_closed(self) -> None:
+        self._guide = None
+        self._settings.guide_seen = True
 
     def _set_badge(self, on: bool) -> None:
         self._badge_on = on

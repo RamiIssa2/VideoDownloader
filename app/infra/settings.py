@@ -31,11 +31,13 @@ class Settings:
         return data if isinstance(data, dict) else {}
 
     def reset(self) -> None:
-        """Back to the defaults: every saved setting is forgotten."""
+        """Back to the defaults: every saved setting is forgotten, except that the
+        first-run guide was seen (it is shown again only from the Help page)."""
+        keep = {"guide_seen": True} if self.guide_seen else {}
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             temporary = self._path.with_suffix(".tmp")
-            temporary.write_text("{}", encoding="utf-8")
+            temporary.write_text(json.dumps(keep), encoding="utf-8")
             temporary.replace(self._path)
         except OSError:
             log.warning("Settings couldn't be reset", exc_info=True)
@@ -60,6 +62,16 @@ class Settings:
     @download_folder.setter
     def download_folder(self, folder: Path) -> None:
         self._write("download_folder", str(folder))
+
+    # ----- first-run guide
+
+    @property
+    def guide_seen(self) -> bool:
+        return self._read().get("guide_seen") is True
+
+    @guide_seen.setter
+    def guide_seen(self, value: bool) -> None:
+        self._write("guide_seen", bool(value))
 
     # ----- yt-dlp update check
 

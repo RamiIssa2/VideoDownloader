@@ -396,6 +396,7 @@ class PlaylistPanel(QWidget):
         layout.addWidget(self.cut_note)
 
         form = QFormLayout()
+        self.form = form                  # the guide points at its rows
         form.setVerticalSpacing(10)
         form.setHorizontalSpacing(14)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
