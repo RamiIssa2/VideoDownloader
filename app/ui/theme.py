@@ -13,7 +13,7 @@ DARK = {
     "window": "#1e1f22", "sidebar": "#17181a", "field": "#2b2d31",
     "border": "#3f4147", "text": "#e3e5e8", "muted": "#9a9da3",
     "accent": "#3b82f6", "accent_hover": "#5a97f7", "button": "#35373c",
-    "warning": "#f0b35a", "error": "#e5736b", "paused": "#6e727a", "hover": "#41444b",
+    "warning": "#f0b35a", "warning_soft": "#f7d6a3", "error": "#e5736b", "paused": "#6e727a", "hover": "#41444b",
     "scroll": "#52555c", "scroll_hover": "#767a83",
     "group_tint": "#25272c", "group_head": "#2f3238", "nav": "#1b1c1f",
 }
@@ -26,6 +26,11 @@ QLabel#sectionTitle {{ font-size: 12pt; font-weight: 600; margin-top: 10px; }}
 QLabel#videoTitle {{ font-weight: 600; }}
 QLabel#muted {{ color: {muted}; }}
 QLabel#warning {{ color: {warning}; }}
+QLabel#warningSoft {{ color: {warning_soft}; }}
+QWidget#warningBox {{ background: transparent; }}
+QFrame#warningDetails {{ background: transparent; border: none;
+    border-left: 3px solid {muted}; margin-left: 2px; }}
+QFrame#warningDetails[kind="warning"] {{ border-left: 3px solid {warning_soft}; }}
 QWidget#floating {{ background: transparent; }}
 QWidget#card, QLabel#toast {{ background: {field}; border: 1px solid {border};
     border-radius: 8px; }}

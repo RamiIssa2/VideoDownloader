@@ -1,31 +1,63 @@
-"""A short warning with a "See more" / "See less" text link for the details."""
+"""A short warning with a "See more" / "See less" text link. The details open
+under it with a bar on their left, so they look attached to the warning."""
 
 import html
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QFrame, QVBoxLayout, QWidget
 
 from app.ui.theme import DARK
 from app.ui.widgets.common import WrapLabel
 
 
-class ShortWarning(WrapLabel):
+class ShortWarning(QWidget):
+    linkActivated = Signal(str)  # noqa: N815 (like QLabel's)
+
     def __init__(self, short: str, details: str, object_name: str = "warning") -> None:
         super().__init__()
+        self.setObjectName("warningBox")
         self._short = short
         self._details = details
         self.expanded = False
-        self.setObjectName(object_name)
-        self.setTextFormat(Qt.TextFormat.RichText)
-        self.setWordWrap(True)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(4)
+
+        self.label = WrapLabel()
+        self.label.setObjectName(object_name)
+        self.label.setTextFormat(Qt.TextFormat.RichText)
+        self.label.setWordWrap(True)
         # The link works with the mouse and with Tab + Enter.
-        self.setTextInteractionFlags(
+        self.label.setTextInteractionFlags(
             Qt.TextInteractionFlag.LinksAccessibleByMouse
             | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.linkActivated.connect(lambda _link: self.set_expanded(not self.expanded))
+        self.label.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.label.linkActivated.connect(self._toggle)
+        column.addWidget(self.label)
+
+        self.frame = QFrame()                 # the bar on the left
+        self.frame.setObjectName("warningDetails")
+        # The bar and the text take the colour of the warning itself.
+        self.frame.setProperty("kind", object_name or "plain")
+        inside = QVBoxLayout(self.frame)
+        inside.setContentsMargins(10, 0, 0, 0)
+        self.details_label = WrapLabel()
+        # the details are a lighter shade of the warning's colour
+        self.details_label.setObjectName(
+            "warningSoft" if object_name == "warning" else object_name)
+        self.details_label.setWordWrap(True)
+        self.details_label.setTextFormat(Qt.TextFormat.RichText)   # same look as the first line
+        inside.addWidget(self.details_label)
+        column.addWidget(self.frame)
         self._render()
 
+    def _toggle(self, link: str) -> None:
+        self.set_expanded(not self.expanded)
+        self.linkActivated.emit(link)
+
     def set_text(self, short: str, details: str) -> None:
+        if (short, details) == (self._short, self._details):
+            return                  # the same text again: stay open or closed
         self._short, self._details = short, details
         self.set_expanded(False)
 
@@ -35,13 +67,14 @@ class ShortWarning(WrapLabel):
 
     def _render(self) -> None:
         text = html.escape(self._short).replace("\n", "<br>")
+        show = bool(self._details) and self.expanded
+        self.frame.setVisible(show)
+        self.details_label.setText(
+            html.escape(self._details).replace("\n", "<br>") if show else "")
         if not self._details:
-            self.setText(text)
+            self.label.setText(text)
             return
-        if self.expanded:
-            details = html.escape(self._details).replace("\n", "<br>")
-            text += "<br><br>" + details + "<br>"
-        label = self.tr("See less") if self.expanded else self.tr("See more")
-        self.setText(
+        name = self.tr("See less") if self.expanded else self.tr("See more")
+        self.label.setText(
             f'{text} <a href="toggle" style="color:{DARK["accent_hover"]}; '
-            f'text-decoration:none; font-weight:600">{html.escape(label)}</a>')
+            f'text-decoration:none; font-weight:600">{html.escape(name)}</a>')
