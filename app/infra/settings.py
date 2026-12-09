@@ -16,9 +16,14 @@ def default_settings_file() -> Path:
     return root / "VideoDownloader" / "settings.json"
 
 
+SPEED_LIMITS = (0, 250, 500, 1000, 2000)    # KB/s; 0 is no limit
+
+
 class Settings:
     def __init__(self, path: Path) -> None:
         self._path = path
+        # Not saved: a forgotten "shut down" must never act on a later day.
+        self.after_queue = "nothing"        # nothing, close or shutdown
 
     def _read(self) -> dict:
         try:
@@ -33,6 +38,7 @@ class Settings:
     def reset(self) -> None:
         """Back to the defaults: every saved setting is forgotten, except that the
         first-run guide was seen (it is shown again only from the Help page)."""
+        self.after_queue = "nothing"
         keep = {"guide_seen": True} if self.guide_seen else {}
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -74,6 +80,33 @@ class Settings:
         self._write("guide_seen", bool(value))
 
     # ----- yt-dlp update check
+
+    @property
+    def speed_limit(self) -> int:
+        """Download speed limit in KB/s (0: no limit)."""
+        value = self._read().get("speed_limit")
+        return value if value in SPEED_LIMITS else 0
+
+    @speed_limit.setter
+    def speed_limit(self, kb: int) -> None:
+        self._write("speed_limit", kb if kb in SPEED_LIMITS else 0)
+
+    @property
+    def notify(self) -> bool:
+        """Tell the person (a Windows notification) when the queue finished."""
+        return self._read().get("notify") is True
+
+    @notify.setter
+    def notify(self, value: bool) -> None:
+        self._write("notify", bool(value))
+
+    @property
+    def detailed_logs(self) -> bool:
+        return self._read().get("detailed_logs") is True
+
+    @detailed_logs.setter
+    def detailed_logs(self, value: bool) -> None:
+        self._write("detailed_logs", bool(value))
 
     @property
     def theme(self) -> str:

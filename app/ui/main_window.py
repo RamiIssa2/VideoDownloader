@@ -3,6 +3,7 @@
 from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -10,13 +11,17 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QStackedWidget,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
 
 from app.core.manager import DownloadManager
+from app.core.queue_watch import QueueResult, QueueWatcher
 from app.core.table_view import Action
 from app.engine.ytdlp import YtDlpEngine
+from app.version import APP_NAME
+from app.infra.power import shut_down_pc
 from app.infra.settings import Settings
 from app.ui.download_area import DownloadArea
 from app.ui.downloads_controller import DownloadsController
@@ -26,6 +31,8 @@ from app.ui.log_page import LogPage
 from app.infra.paths import TOOLS_DIR
 from app.ui.about_page import AboutPage
 from app.ui.guide.overlay import GuideOverlay
+from app.ui.icons import icon
+from app.ui.shutdown_dialog import ShutdownDialog
 from app.ui.help_page import HelpPage
 from app.ui.settings_page import SettingsPage
 from app.ui.widgets.floating import FloatingPanel
@@ -99,6 +106,9 @@ class MainWindow(QMainWindow):
         self.floating = FloatingPanel(central)
         self.floating.toast.changed.connect(self._place_floating)
         self.about.notice.connect(self.floating.toast.show_text)
+        self._tray = None
+        self._watcher = QueueWatcher()
+        self.controller.changed.connect(self._check_queue)
         # The automatic check (if switched on and due) runs shortly after start.
         QTimer.singleShot(3000, self.about.auto_check_if_due)
         if not settings.guide_seen:
@@ -201,6 +211,44 @@ class MainWindow(QMainWindow):
 
         button.clicked.connect(show)
         area.addWidget(button)
+
+    def _check_queue(self) -> None:
+        """When the queue has finished: the notification, then what the person
+        chose for "When all downloads finish"."""
+        result = self._watcher.update(self.controller.manager)
+        if result is None:
+            return
+        if self._settings.notify and not self.isActiveWindow():
+            self._notify(result)
+        action = self._settings.after_queue
+        if action == "close":
+            QTimer.singleShot(0, self.close)
+        elif action == "shutdown":
+            QTimer.singleShot(0, self._ask_shutdown)
+
+    def _notify(self, result: QueueResult) -> None:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        if result.failed and result.finished:
+            text = self.tr("{} finished, {} failed.").format(
+                result.finished, result.failed)
+        elif result.failed:
+            text = self.tr("{} failed.").format(result.failed)
+        else:
+            text = self.tr("{} finished.").format(result.finished)
+        if self._tray is None:
+            self._tray = QSystemTrayIcon(icon("info"), self)
+        self._tray.show()                  # the message needs the icon
+        self._tray.showMessage(
+            APP_NAME, text, QSystemTrayIcon.MessageIcon.Information, 8000)
+        QTimer.singleShot(15000, self._tray.hide)
+
+    def _ask_shutdown(self) -> None:
+        if ShutdownDialog(self).exec() == QDialog.DialogCode.Accepted:
+            if self.close():
+                shut_down_pc()
+        else:
+            self._settings.after_queue = "nothing"
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)

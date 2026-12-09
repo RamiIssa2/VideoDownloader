@@ -23,6 +23,7 @@ from app.infra.settings import Settings
 from app.sites.registry import SOURCES
 from app.ui.dialogs import ChoiceDialog
 from app.ui.downloads_controller import DownloadsController
+from app.infra.logging_setup import set_detailed_logging
 from app.ui.theme import apply_theme
 from app.ui.widgets.choice import Choice
 from app.ui.widgets.page_header import PageHeader, add_section
@@ -103,6 +104,41 @@ class SettingsPage(QWidget):
             "Saved on this PC only. When off, finished downloads leave the list "
             "when you close the app. Unfinished ones are always saved."))
         body.addWidget(history_note)
+
+        self.speed = Choice()
+        for kb, name in ((0, self.tr("No limit")), (250, "250 KB/s"),
+                         (500, "500 KB/s"), (1000, "1 MB/s"), (2000, "2 MB/s")):
+            self.speed.addItem(name, kb)
+        self.speed.currentIndexChanged.connect(self._on_speed)
+        body.addLayout(self._row(self.tr("Limit download speed"), self.speed))
+        speed_note = plain_label("muted")
+        speed_note.setText(self.tr(
+            "Leaves room for other things on a slow connection. It applies to "
+            "the next download that starts."))
+        body.addWidget(speed_note)
+
+        self.after_queue = Choice()
+        for key, name in (("nothing", self.tr("Do nothing")),
+                          ("close", self.tr("Close the app")),
+                          ("shutdown", self.tr("Shut down the PC"))):
+            self.after_queue.addItem(name, key)
+        self.after_queue.currentIndexChanged.connect(self._on_after_queue)
+        body.addLayout(self._row(self.tr("When all downloads finish"),
+                                 self.after_queue))
+        after_note = plain_label("muted")
+        after_note.setText(self.tr(
+            "Only until you close the app: next time it starts with Do nothing. "
+            "Shutting down waits 60 seconds first, and you can cancel."))
+        body.addWidget(after_note)
+
+        self.notify = QCheckBox(self.tr("Show a notification when downloads finish or fail"))
+        self.notify.toggled.connect(self._on_notify)
+        body.addWidget(self.notify)
+        notify_note = plain_label("muted")
+        notify_note.setText(self.tr(
+            "One message when the whole queue is done, and only if the app is "
+            "not the window you are using."))
+        body.addWidget(notify_note)
 
         # ----- Formats -----
         body = self._section(layout, self.tr("Formats"))
@@ -219,6 +255,16 @@ class SettingsPage(QWidget):
         data_row.addWidget(self.reset_button)
         data_row.addStretch(1)
         body.addLayout(data_row)
+        self.detailed_logs = QCheckBox(
+            self.tr("Write detailed logs (for troubleshooting)"))
+        self.detailed_logs.toggled.connect(self._on_detailed_logs)
+        body.addWidget(self.detailed_logs)
+        detailed_note = plain_label("muted")
+        detailed_note.setText(self.tr(
+            "Adds the commands and yt-dlp's own messages to the log. Links and "
+            "personal details are removed, but look at a log before sharing "
+            "it. Off, only the important lines are written."))
+        body.addWidget(detailed_note)
         self.data_note = plain_label("muted")
         self.data_note.setText(self.tr(
             "Neither one touches downloaded files, and unfinished downloads stay."))
@@ -295,6 +341,20 @@ class SettingsPage(QWidget):
         self._settings.text_size = self.text_size.currentData()
         self._apply_appearance()
 
+    def _on_speed(self) -> None:
+        self._settings.speed_limit = self.speed.currentData()
+        self._controller.manager.set_speed_limit(self._settings.speed_limit)
+
+    def _on_after_queue(self) -> None:
+        self._settings.after_queue = self.after_queue.currentData()
+
+    def _on_notify(self, on: bool) -> None:
+        self._settings.notify = on
+
+    def _on_detailed_logs(self, on: bool) -> None:
+        self._settings.detailed_logs = on
+        set_detailed_logging(on)
+
     def _apply_appearance(self) -> None:
         apply_theme(QApplication.instance(), self._settings.theme,
                     self._settings.text_size)
@@ -308,7 +368,8 @@ class SettingsPage(QWidget):
         s = self._settings
         widgets = (self.keep_history, self.audio_format, self.video_format,
                    self.page_size, self.details_wait, self.auto_retry, self.gap,
-                   self.direct, self.theme, self.text_size)
+                   self.direct, self.theme, self.text_size, self.speed,
+                   self.notify, self.detailed_logs, self.after_queue)
         for widget in widgets:
             widget.blockSignals(True)
         self.direct.setChecked(s.youtube_remember_direct)
@@ -320,6 +381,10 @@ class SettingsPage(QWidget):
         self.details_wait.setChecked(s.details_wait)
         self.auto_retry.setChecked(s.auto_retry)
         self._select(self.gap, s.gap_seconds)
+        self._select(self.speed, s.speed_limit)
+        self._select(self.after_queue, s.after_queue)
+        self.notify.setChecked(s.notify)
+        self.detailed_logs.setChecked(s.detailed_logs)
         self._select(self.theme, s.theme)
         self._select(self.text_size, s.text_size)
         for widget in widgets:
@@ -352,6 +417,9 @@ class SettingsPage(QWidget):
         super().showEvent(event)
         QTimer.singleShot(0, self._fit_tail)
         self._fill_default_boxes()      # the recent folders may have changed
+        self.after_queue.blockSignals(True)    # a cancelled shutdown went back
+        self._select(self.after_queue, self._settings.after_queue)
+        self.after_queue.blockSignals(False)
         self.data_note.setText(self.tr(
             "Neither one touches downloaded files, and unfinished downloads stay."))
 
@@ -387,6 +455,8 @@ class SettingsPage(QWidget):
             self._controller.manager.set_keep_history(self._settings.keep_history)
             self._load_values()
             self._apply_appearance()
+            self._controller.manager.set_speed_limit(self._settings.speed_limit)
+            set_detailed_logging(self._settings.detailed_logs)
             self.data_note.setText(self.tr("Settings were reset."))
 
     @staticmethod

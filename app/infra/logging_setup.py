@@ -76,5 +76,13 @@ def setup_logging(logs_dir: Path) -> Path:
     handler.setFormatter(
         RedactingFormatter("%(asctime)s %(levelname)-8s %(name)s: %(message)s")
     )
+    handler.setLevel(logging.INFO)            # details only when asked for
     logger.addHandler(handler)
     return log_file
+
+
+def set_detailed_logging(on: bool) -> None:
+    """Detailed: also write the debug lines (commands and yt-dlp's own output,
+    with links and personal details removed). Otherwise Info and above."""
+    for handler in logging.getLogger("app").handlers:
+        handler.setLevel(logging.DEBUG if on else logging.INFO)

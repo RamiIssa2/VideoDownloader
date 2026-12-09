@@ -104,6 +104,7 @@ class YtDlpEngine:
         self._runner = runner
         self._streamer = streamer
         self._sleep = sleep
+        self.rate_limit_kb = 0        # KB/s for the next downloads (0: no limit)
 
     def _check_tools(self) -> None:
         missing = [n for n in REQUIRED_TOOLS if not (self._tools_dir / n).is_file()]
@@ -167,6 +168,8 @@ class YtDlpEngine:
             "--windows-filenames",
             "--no-overwrites",
             "--continue",
+            *(["--limit-rate", f"{self.rate_limit_kb}K"]
+              if self.rate_limit_kb > 0 else []),
             "--retries", "5",
             "--fragment-retries", "5",
             "--retry-sleep", "exp=1:20",
@@ -272,6 +275,7 @@ class YtDlpEngine:
                 if details:
                     saved_info = _write_temp_json(details)
                     command = [*command[:-2], "--load-info-json", str(saved_info)]
+                log.debug("yt-dlp command: %s", " ".join(command))
                 result = self._download_once(
                     command, combined, on_status, stop, remember)
                 if _is_staged(request):
@@ -411,6 +415,7 @@ class YtDlpEngine:
                 if pins and not merged:
                     on_streams(pins)
                 return
+            log.debug("yt-dlp output: %s", line)
             recent.append(line)
             if line.startswith(_PROBLEM_LINES) and any(
                     text in line.lower() for text in _TOO_MANY):
@@ -494,6 +499,7 @@ class YtDlpEngine:
 
         try:
             command = self.build_info_command(url, connection, extra_args, playlist)
+            log.debug("yt-dlp command: %s", " ".join(command))
             extra = () if stop is None else (stop,)
             result = self._runner(command, INFO_TIMEOUT_SECONDS, *extra)
         except subprocess.TimeoutExpired:

@@ -24,3 +24,16 @@ def test_both_palettes_have_the_same_colours():
     from app.ui.theme import DARK, LIGHT, SIZES
     assert set(DARK) == set(LIGHT)
     assert set(SIZES) == {"small", "normal", "large"}
+
+
+def test_new_settings_defaults(tmp_path):
+    s = Settings(tmp_path / "s.json")
+    assert (s.speed_limit, s.notify, s.detailed_logs, s.after_queue) == (
+        0, False, False, "nothing")
+    s.speed_limit, s.notify, s.detailed_logs, s.after_queue = 500, True, True, "close"
+    assert (s.speed_limit, s.notify, s.detailed_logs) == (500, True, True)
+    s.speed_limit = 123
+    assert s.speed_limit == 0
+    s.reset()
+    assert (s.speed_limit, s.notify, s.detailed_logs, s.after_queue) == (
+        0, False, False, "nothing")

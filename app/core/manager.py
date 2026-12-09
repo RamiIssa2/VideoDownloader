@@ -307,6 +307,10 @@ class DownloadManager:
             return self._resume(record_id, on_progress, on_status)
         return None
 
+    def set_speed_limit(self, kb: int) -> None:
+        """For the downloads that start from now on (KB/s, 0: no limit)."""
+        self._engine.rate_limit_kb = kb
+
     def pause_queue(self) -> None:
         """Pause the running download and start nothing else. The paused
         download goes back to the front of the queue."""

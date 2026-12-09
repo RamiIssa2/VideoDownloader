@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QApplication
 from app.core.manager import DownloadManager
 from app.engine.ytdlp import YtDlpEngine
 from app.infra.history import HistoryStore
-from app.infra.logging_setup import setup_logging
+from app.infra.logging_setup import set_detailed_logging, setup_logging
 from app.infra.pending import PendingStore
 from app.infra.seen_playlists import SeenPlaylists
 from app.infra.paths import LOGS_DIR, TOOLS_DIR
@@ -34,6 +34,8 @@ def main() -> int:
     settings = Settings(settings_file)
     apply_theme(app, settings.theme, settings.text_size)
     engine = YtDlpEngine(TOOLS_DIR)
+    engine.rate_limit_kb = settings.speed_limit
+    set_detailed_logging(settings.detailed_logs)
     manager = DownloadManager(
         engine, HistoryStore(settings_file.with_name("downloads.db")), settings)
     # Also takes over the unfinished download saved by the previous version.

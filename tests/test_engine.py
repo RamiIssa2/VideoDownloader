@@ -149,3 +149,13 @@ def test_quality_label(tools, width, height, label):
         {"vcodec": "vp9", "acodec": "none", "width": width, "height": height}]}
     info = engine_returning(tools, stdout=json.dumps(data)).get_video_info(URL)
     assert info.video_qualities == [label]
+
+
+def test_speed_limit_goes_into_the_download_command(tools, tmp_path):
+    from app.core.models import DownloadRequest
+    engine = YtDlpEngine(tools)
+    request = DownloadRequest(URL, tmp_path, "n")
+    assert "--limit-rate" not in engine.build_download_command(request)
+    engine.rate_limit_kb = 500
+    command = engine.build_download_command(request)
+    assert command[command.index("--limit-rate") + 1] == "500K"

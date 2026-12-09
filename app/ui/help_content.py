@@ -52,6 +52,14 @@ HELP = [
      "The old version is kept as a backup, and Restore version puts it back. "
      "An automatic check can be turned on in About; it is off at first. "
      "Updates can't run while a download is running."),
+    ("Speed, notifications and shutting down",
+     "Settings can limit the download speed, so a slow connection stays usable "
+     "for other things. It applies to the next download that starts.\n\n"
+     "When all downloads finish, the app can do nothing, close, or shut down "
+     "the PC. Shutting down waits 60 seconds and has a Cancel button. This "
+     "choice is forgotten when the app closes, so a forgotten setting can't "
+     "shut the PC down another day. A notification can also tell you when the "
+     "whole queue is done."),
     ("Appearance",
      "Settings has a Theme (Dark, Light or System) and a Text size (Small, "
      "Normal or Large). They change the whole app at once. System follows "
@@ -199,7 +207,7 @@ GUIDE = [
              "Remove personal details before sharing a log."),
         Step("downloads", "nav_settings", "left", "Settings",
              "Your usual folders and formats, the playlist options, the "
-             "connection and safety choices, the theme and text size, and "
+             "connection and safety choices, the speed limit, the theme and text size, and "
              "clearing the history."),
         Step("downloads", "nav_help", "left", "Help",
              "Short explanations, and this guide again whenever you want it."),
