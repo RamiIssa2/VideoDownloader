@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 from app.ui.guide.bubble import Bubble, Tag
 from app.ui.guide.demo import DemoPages
 from app.ui.help_content import GUIDE, KINDS, Section, Step
-from app.ui.theme import COLORS
+from app.ui.theme import COLORS, text_scale
 
 log = logging.getLogger(__name__)
 
@@ -139,7 +139,10 @@ class GuideOverlay(QWidget):
         section, step, index = self._steps[self.position]
         counter = self.tr("Step {} of {}").format(index + 1, len(section.steps))
         self.bubble.counter.setText(f"{self.tr(section.title)} · {counter}")
-        self.bubble.body_width = step.width or Bubble.body_width
+        # Larger text needs a wider bubble, or it grows too tall for its room.
+        grow = max(1.0, 1 + (text_scale() - 1) * 4)
+        width = int((step.width or Bubble.body_width) * grow)
+        self.bubble.body_width = max(240, min(width, self.width() - 120))
         self.bubble.title.setText(self.tr(step.title))
         self.bubble.text.setText(self.tr(step.text))
         last = self.position == len(self._steps) - 1

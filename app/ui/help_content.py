@@ -135,7 +135,7 @@ GUIDE = [
              "for good. Details (the i button) shows everything about the "
              "video: the link, the format and the folder.",
              (Mark("run_cancel", "Cancel", "up"), Mark("run_pause", "Pause", "down"),
-              Mark("run_details", "Details", "up"),
+              Mark("run_details", "Details", "down"),
               Mark("run_bar", "Progress", "down"),
               Mark("run_speed_time", "Speed and time left", "up"))),
         Step("downloads", "rows_queue", "up", "The queue",

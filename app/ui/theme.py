@@ -23,7 +23,7 @@ LIGHT = {
     "window": "#f5f6f8", "sidebar": "#e4e7ec", "field": "#ffffff",
     "border": "#c8ccd4", "text": "#1f2328", "muted": "#5d6570",
     "accent": "#2563eb", "accent_hover": "#1d4ed8", "button": "#e8eaef",
-    "warning": "#9a5a00", "warning_soft": "#b9791c", "error": "#c0362c",
+    "warning": "#7a4600", "warning_soft": "#a8690f", "error": "#c0362c",
     "paused": "#9aa1ab", "hover": "#dde1e8",
     "scroll": "#b6bbc4", "scroll_hover": "#8d939d",
     "group_tint": "#edeff3", "group_head": "#e0e4eb", "nav": "#eceef2",
@@ -148,6 +148,11 @@ class _ListStyle(QProxyStyle):
         if hint == QStyle.StyleHint.SH_ComboBox_Popup:
             return 0
         return super().styleHint(hint, option, widget, returnData)
+
+
+def text_scale() -> float:
+    """The text size now, compared with Normal (1.0)."""
+    return SIZES[_state["size"]] / SIZES["normal"]
 
 
 def _wants_dark(app: QApplication, mode: str) -> bool:
