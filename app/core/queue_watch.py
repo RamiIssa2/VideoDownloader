@@ -11,6 +11,8 @@ from app.core.models import RecordState
 class QueueResult:
     finished: int
     failed: int
+    finished_titles: tuple[str, ...] = ()
+    failed_titles: tuple[str, ...] = ()
 
 
 class QueueWatcher:
@@ -37,8 +39,8 @@ class QueueWatcher:
         # A download the person paused is not finished: wait for it.
         if any(r.state is RecordState.UNFINISHED for r in manager.records):
             return None
-        finished = sum(r.state is RecordState.COMPLETE for r in records)
-        failed = sum(r.state is RecordState.ERROR for r in records)
-        if not finished and not failed:
+        done = [r.title for r in records if r.state is RecordState.COMPLETE]
+        bad = [r.title for r in records if r.state is RecordState.ERROR]
+        if not done and not bad:
             return None
-        return QueueResult(finished, failed)
+        return QueueResult(len(done), len(bad), tuple(done), tuple(bad))

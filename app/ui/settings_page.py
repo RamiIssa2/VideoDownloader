@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QEvent, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -24,15 +24,15 @@ from app.sites.registry import SOURCES
 from app.ui.dialogs import ChoiceDialog
 from app.ui.downloads_controller import DownloadsController
 from app.infra.logging_setup import set_detailed_logging
-from app.ui.theme import apply_theme
+from app.ui.theme import apply_theme, notifier
 from app.ui.widgets.choice import Choice
+from app.ui.widgets.setting_row import SettingRow, StepSlider
 from app.ui.widgets.page_header import PageHeader, add_section
-from app.ui.widgets.common import plain_label
+from app.ui.widgets.common import flush_layouts, plain_label
 from app.ui.widgets.short_warning import ShortWarning
 
 
-GAP_CHOICES = (10, 15, 20, 30, 45, 60, 90, 120)
-PAGE_CHOICES = (5, 10, 15, 20, 30, 50)
+MAX_WIDTH = 0               # 0: the rows use the whole width
 _CHOOSE = "__choose__"      # the Choose folder entry of the folder dropdowns
 
 
@@ -52,6 +52,10 @@ class SettingsPage(QWidget):
         outer.setSpacing(0)
         page.addLayout(outer, 1)
         self._sections: list[QLabel] = []
+        self._tail_timer = QTimer(self)      # measures once the layout is quiet
+        self._tail_timer.setSingleShot(True)
+        self._tail_timer.setInterval(120)
+        self._tail_timer.timeout.connect(self._fit_tail)
         # Quick links: a click scrolls to the section.
         self.nav = QListWidget()
         self.nav.setObjectName("sectionNav")
@@ -75,84 +79,66 @@ class SettingsPage(QWidget):
         body = self._section(layout, self.tr("Downloads"))
         folder_title = QLabel(self.tr("Default folder"))
         folder_title.setObjectName("videoTitle")
+        folder_title.setContentsMargins(10, 4, 0, 4)
         body.addWidget(folder_title)
         self.default_boxes: dict[str, Choice] = {}
-        grid = QGridLayout()          # one row for each source in the registry
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(8)
-        grid.setColumnStretch(1, 1)
-        for row, source in enumerate(SOURCES):
+        for source in SOURCES:        # one row for each source in the registry
             box = Choice()
             box.setMinimumWidth(380)
             box.activated.connect(lambda _i, sid=source.id: self._on_default(sid))
             self.default_boxes[source.id] = box
-            grid.addWidget(QLabel(source.name), row, 0)
-            grid.addWidget(box, row, 1)
-        body.addLayout(grid)
+            body.addWidget(SettingRow(source.name, box))
         folder_note = plain_label("muted")
+        folder_note.setContentsMargins(10, 6, 0, 4)
         folder_note.setText(self.tr(
             "Where new downloads of each source start. Last used folder "
             "follows the folder you used last for that source. Changing the "
             "folder inside a download only affects that download."))
         body.addWidget(folder_note)
 
-        self.keep_history = QCheckBox(self.tr("Keep download history"))
+        self.keep_history = QCheckBox()
         self.keep_history.toggled.connect(self._on_keep_history)
-        body.addWidget(self.keep_history)
-        history_note = plain_label("muted")
-        history_note.setText(self.tr(
-            "Saved on this PC only. When off, finished downloads leave the list "
-            "when you close the app. Unfinished ones are always saved."))
-        body.addWidget(history_note)
+        body.addWidget(SettingRow(
+            self.tr("Keep download history"), self.keep_history, self.tr(
+                "Saved on this PC only. When off, finished downloads leave the "
+                "list when you close the app. Unfinished ones are always saved.")))
 
-        self.speed = Choice()
-        for kb, name in ((0, self.tr("No limit")), (250, "250 KB/s"),
-                         (500, "500 KB/s"), (1000, "1 MB/s"), (2000, "2 MB/s")):
-            self.speed.addItem(name, kb)
-        self.speed.currentIndexChanged.connect(self._on_speed)
-        body.addLayout(self._row(self.tr("Limit download speed"), self.speed))
-        speed_note = plain_label("muted")
-        speed_note.setText(self.tr(
+        self.speed = StepSlider(
+            [(kb, f"{kb} KB/s") for kb in range(300, 1000, 100)]
+            + [(kb, f"{kb / 1000:g} MB/s") for kb in range(1000, 2001, 100)]
+            + [(0, self.tr("No limit"))])
+        self.speed.changed.connect(self._on_speed)
+        body.addWidget(SettingRow(self.tr("Limit download speed"), self.speed, self.tr(
             "Leaves room for other things on a slow connection. It applies to "
-            "the next download that starts."))
-        body.addWidget(speed_note)
+            "the next download that starts.")))
 
-        self.after_queue = Choice()
-        for key, name in (("nothing", self.tr("Do nothing")),
-                          ("close", self.tr("Close the app")),
-                          ("shutdown", self.tr("Shut down the PC"))):
-            self.after_queue.addItem(name, key)
-        self.after_queue.currentIndexChanged.connect(self._on_after_queue)
-        body.addLayout(self._row(self.tr("When all downloads finish"),
-                                 self.after_queue))
-        after_note = plain_label("muted")
-        after_note.setText(self.tr(
-            "Only until you close the app: next time it starts with Do nothing. "
-            "Shutting down waits 60 seconds first, and you can cancel."))
-        body.addWidget(after_note)
+        self.after_queue = self._choice(
+            (("nothing", self.tr("Do nothing")), ("close", self.tr("Close the app")),
+             ("shutdown", self.tr("Shut down the PC"))), self._on_after_queue)
+        body.addWidget(SettingRow(
+            self.tr("When all downloads finish"), self.after_queue, self.tr(
+                "Only until you close the app: next time it starts with Do "
+                "nothing. Shutting down waits 60 seconds first, and you can "
+                "cancel.")))
 
-        self.notify = QCheckBox(self.tr("Show a notification when downloads finish or fail"))
+        self.notify = QCheckBox()
         self.notify.toggled.connect(self._on_notify)
-        body.addWidget(self.notify)
-        notify_note = plain_label("muted")
-        notify_note.setText(self.tr(
-            "One message when the whole queue is done, and only if the app is "
-            "not the window you are using."))
-        body.addWidget(notify_note)
+        body.addWidget(SettingRow(
+            self.tr("Show a notification when downloads finish or fail"),
+            self.notify, self.tr(
+                "One message when the whole queue is done, and only if the app "
+                "is not the window you are using.")))
 
         # ----- Formats -----
         body = self._section(layout, self.tr("Formats"))
-        self.audio_format = Choice()
-        for kind in AUDIO_FORMATS:
-            self.audio_format.addItem(LABELS[kind], kind)
-        self.audio_format.currentIndexChanged.connect(self._on_audio_format)
-        body.addLayout(self._row(self.tr("Audio format"), self.audio_format))
-        self.video_format = Choice()
-        for kind in VIDEO_FORMATS:
-            self.video_format.addItem(LABELS[kind], kind)
-        self.video_format.currentIndexChanged.connect(self._on_video_format)
-        body.addLayout(self._row(self.tr("Video format"), self.video_format))
+        self.audio_format = self._choice(
+            [(kind, LABELS[kind]) for kind in AUDIO_FORMATS], self._on_audio_format)
+        body.addWidget(SettingRow(self.tr("Audio format"), self.audio_format))
+        self.video_format = self._choice(
+            [(kind, LABELS[kind]) for kind in VIDEO_FORMATS], self._on_video_format)
+        body.addWidget(SettingRow(self.tr("Video format"), self.video_format))
         format_note = plain_label("muted")
+        format_note.setContentsMargins(10, 6, 0, 4)
         format_note.setText(self.tr(
             "What new downloads are saved as. You can change it for each "
             "download. Original keeps the site's own format. Sites with no "
@@ -161,31 +147,28 @@ class SettingsPage(QWidget):
 
         # ----- Playlists -----
         body = self._section(layout, self.tr("Playlists"))
-        self.page_size = Choice()
-        for count in PAGE_CHOICES:
-            self.page_size.addItem(str(count), count)
-        self.page_size.currentIndexChanged.connect(self._on_page_size)
-        body.addLayout(self._row(
+        self.page_size = StepSlider(
+            [(n, self.tr("{} videos").format(n)) for n in range(5, 51, 5)])
+        self.page_size.changed.connect(self._on_page_size)
+        body.addWidget(SettingRow(
             self.tr("Videos per page in a playlist"), self.page_size))
 
-        self.details_wait = QCheckBox(self.tr(
-            "Wait a few seconds between reading videos' details"))
+        self.details_wait = QCheckBox()
         self.details_wait.toggled.connect(self._on_details_wait)
-        body.addWidget(self.details_wait)
         self.details_warning = ShortWarning(
             self.tr("Reading many videos quickly makes a temporary block more likely."),
             self.tr("In a playlist, \"Read exact qualities and size\" asks the "
                     "website about one video. With this on, the app waits 5 "
                     "seconds after one read before the next one starts. Turn it "
                     "off only if you read a few videos at a time."))
-        body.addWidget(self.details_warning)
+        body.addWidget(SettingRow(
+            self.tr("Wait a few seconds between reading videos' details"),
+            self.details_wait, extras=(self.details_warning,)))
 
         # ----- Connection and safety -----
         body = self._section(layout, self.tr("Connection and safety"))
-        self.auto_retry = QCheckBox(
-            self.tr("Retry downloads automatically after network problems"))
+        self.auto_retry = QCheckBox()
         self.auto_retry.toggled.connect(self._on_auto_retry)
-        body.addWidget(self.auto_retry)
         self.retry_warning = ShortWarning(
             self.tr("If a VPN or proxy drops, a retry may expose your IP address."),
             self.tr(
@@ -197,95 +180,93 @@ class SettingsPage(QWidget):
                 "The app can't tell whether a VPN or proxy has dropped. It never "
                 "changes your connection setting, but a retry may then use your "
                 "own IP address. Turn this on only if that is safe for you."))
-        body.addWidget(self.retry_warning)
+        body.addWidget(SettingRow(
+            self.tr("Retry downloads automatically after network problems"),
+            self.auto_retry, extras=(self.retry_warning,)))
 
-        self.direct = QCheckBox(
-            self.tr("Use the Direct connection for YouTube by default"))
+        self.direct = QCheckBox()
         self.direct.toggled.connect(self._on_direct)
-        body.addWidget(self.direct)
         self.direct_warning = ShortWarning(
             self.tr("Direct may expose your own IP address."),
             self.tr("Direct skips your system proxy or VPN settings, so YouTube "
                     "sees your own IP address. With this on, the YouTube page "
                     "starts with Direct selected. You can still change the "
                     "connection for a single download."))
-        body.addWidget(self.direct_warning)
+        body.addWidget(SettingRow(
+            self.tr("Use the Direct connection for YouTube by default"),
+            self.direct, extras=(self.direct_warning,)))
 
-        self.gap = Choice()
-        for seconds in GAP_CHOICES:
-            self.gap.addItem(self.tr("{} seconds").format(seconds), seconds)
-        self.gap.currentIndexChanged.connect(self._on_gap)
-        body.addLayout(self._row(
-            self.tr("Wait between downloads from the same website"), self.gap))
+        self.gap = StepSlider(
+            [(n, self.tr("{} s").format(n)) for n in range(10, 121, 10)])
+        self.gap.changed.connect(self._on_gap)
         self.gap_warning = ShortWarning(
             self.tr("Short waits make a temporary block more likely."),
             self.tr("Websites may block a connection that asks for many videos "
                     "close together. A longer wait is safer, especially for "
                     "playlists."))
-        body.addWidget(self.gap_warning)
+        body.addWidget(SettingRow(
+            self.tr("Wait between downloads from the same website"),
+            self.gap, extras=(self.gap_warning,)))
 
         # ----- Appearance -----
         body = self._section(layout, self.tr("Appearance"))
-        self.theme = Choice()
-        for key, name in (("dark", self.tr("Dark")), ("light", self.tr("Light")),
-                          ("system", self.tr("System"))):
-            self.theme.addItem(name, key)
-        self.theme.currentIndexChanged.connect(self._on_appearance)
-        body.addLayout(self._row(self.tr("Theme"), self.theme))
-        theme_note = plain_label("muted")
-        theme_note.setText(self.tr(
-            "System follows the Windows setting and changes with it."))
-        body.addWidget(theme_note)
-        self.text_size = Choice()
-        for key, name in (("small", self.tr("Small")), ("normal", self.tr("Normal")),
-                          ("large", self.tr("Large"))):
-            self.text_size.addItem(name, key)
-        self.text_size.currentIndexChanged.connect(self._on_appearance)
-        body.addLayout(self._row(self.tr("Text size"), self.text_size))
+        self.theme = self._choice(
+            (("dark", self.tr("Dark")), ("light", self.tr("Light")),
+             ("system", self.tr("System"))), self._on_appearance)
+        body.addWidget(SettingRow(self.tr("Theme"), self.theme, self.tr(
+            "System follows the Windows setting and changes with it.")))
+        self.text_size = self._choice(
+            (("small", self.tr("Small")), ("normal", self.tr("Normal")),
+             ("large", self.tr("Large"))), self._on_appearance)
+        body.addWidget(SettingRow(self.tr("Text size"), self.text_size))
 
         # ----- Data -----
         body = self._section(layout, self.tr("Data"))
-        data_row = QHBoxLayout()
-        data_row.setSpacing(10)
         self.clear_history_button = QPushButton(self.tr("Clear history"))
         self.clear_history_button.clicked.connect(lambda _c=False: self._clear_history())
-        data_row.addWidget(self.clear_history_button)
+        body.addWidget(SettingRow(
+            self.tr("Download history"), self.clear_history_button))
         self.reset_button = QPushButton(self.tr("Reset all settings"))
         self.reset_button.clicked.connect(lambda _c=False: self._reset())
-        data_row.addWidget(self.reset_button)
-        data_row.addStretch(1)
-        body.addLayout(data_row)
-        self.detailed_logs = QCheckBox(
-            self.tr("Write detailed logs (for troubleshooting)"))
+        body.addWidget(SettingRow(self.tr("Settings"), self.reset_button))
+        self.detailed_logs = QCheckBox()
         self.detailed_logs.toggled.connect(self._on_detailed_logs)
-        body.addWidget(self.detailed_logs)
-        detailed_note = plain_label("muted")
-        detailed_note.setText(self.tr(
-            "Adds the commands and yt-dlp's own messages to the log. Links and "
-            "personal details are removed, but look at a log before sharing "
-            "it. Off, only the important lines are written."))
-        body.addWidget(detailed_note)
+        body.addWidget(SettingRow(
+            self.tr("Write detailed logs (for troubleshooting)"),
+            self.detailed_logs, self.tr(
+                "Adds the commands and yt-dlp's own messages to the log. Links "
+                "and personal details are removed, but look at a log before "
+                "sharing it. Off, only the important lines are written.")))
         self.data_note = plain_label("muted")
+        self.data_note.setContentsMargins(10, 6, 0, 4)
         self.data_note.setText(self.tr(
             "Neither one touches downloaded files, and unfinished downloads stay."))
         body.addWidget(self.data_note)
 
-        self._end = self.data_note
         # Room below the last section, so every section can be scrolled to the
-        # top. It follows the real layout: whenever the content changes (a
-        # warning appears, the window is resized) the room is worked out again.
+        # top. It depends only on the last section's height and the window's
+        # height, so it is measured when the page is shown, when the window
+        # changes size, and when the text size or theme changes: never when a
+        # warning above opens or closes (measuring then, with half updated
+        # positions, gave the wrong room and made the page jump).
+        self._end = self.data_note
         self._tail = QWidget()
         layout.addWidget(self._tail)
+        # A stretch takes any extra height. For a moment after a warning
+        # closes the page is taller than its new layout; without this the
+        # extra height was shared among the rows (they spread, then came back).
+        layout.addStretch(1)
         self._content = content
         self._bottom_margin = layout.contentsMargins().bottom()
-        content.installEventFilter(self)
+        notifier.changed.connect(self._tail_timer.start)    # text size, theme
         self.scroll.verticalScrollBar().valueChanged.connect(self._scrolled)
         self._load_values()
         self.nav.setCurrentRow(0)
 
     def _section(self, layout: QVBoxLayout, title: str) -> QVBoxLayout:
         """Add a section title; returns the layout for the section's content."""
-        label, body = add_section(layout, title, first=not self._sections)
+        label, body = add_section(layout, title, first=not self._sections,
+                                  max_width=MAX_WIDTH, spacing=0)
         self._sections.append(label)
         self.nav.addItem(title)
         return body
@@ -341,8 +322,8 @@ class SettingsPage(QWidget):
         self._settings.text_size = self.text_size.currentData()
         self._apply_appearance()
 
-    def _on_speed(self) -> None:
-        self._settings.speed_limit = self.speed.currentData()
+    def _on_speed(self, kb: int) -> None:
+        self._settings.speed_limit = kb
         self._controller.manager.set_speed_limit(self._settings.speed_limit)
 
     def _on_after_queue(self) -> None:
@@ -359,9 +340,14 @@ class SettingsPage(QWidget):
         apply_theme(QApplication.instance(), self._settings.theme,
                     self._settings.text_size)
 
+    def _show_warning(self, warning: ShortWarning, visible: bool) -> None:
+        warning.setVisible(visible)
+        if self.isVisible():
+            flush_layouts()
+
     def _on_direct(self, enabled: bool) -> None:
         self._settings.youtube_remember_direct = enabled
-        self.direct_warning.setVisible(enabled)
+        self._show_warning(self.direct_warning, enabled)
 
     def _load_values(self) -> None:
         """Show the saved settings (at the start, and after a reset)."""
@@ -377,11 +363,11 @@ class SettingsPage(QWidget):
         self.keep_history.setChecked(s.keep_history)
         self._select(self.audio_format, s.audio_format)
         self._select(self.video_format, s.video_format)
-        self._select(self.page_size, s.playlist_page_size)
+        self.page_size.set_value(s.playlist_page_size)
         self.details_wait.setChecked(s.details_wait)
         self.auto_retry.setChecked(s.auto_retry)
-        self._select(self.gap, s.gap_seconds)
-        self._select(self.speed, s.speed_limit)
+        self.gap.set_value(s.gap_seconds)
+        self.speed.set_value(s.speed_limit)
         self._select(self.after_queue, s.after_queue)
         self.notify.setChecked(s.notify)
         self.detailed_logs.setChecked(s.detailed_logs)
@@ -389,19 +375,13 @@ class SettingsPage(QWidget):
         self._select(self.text_size, s.text_size)
         for widget in widgets:
             widget.blockSignals(False)
-        self.details_warning.setVisible(not s.details_wait)
-        self.direct_warning.setVisible(s.youtube_remember_direct)
+        self._show_warning(self.details_warning, not s.details_wait)
+        self._show_warning(self.direct_warning, s.youtube_remember_direct)
         self._update_gap_warning()
-
-    def eventFilter(self, watched, event) -> bool:  # noqa: N802 (Qt's name)
-        if watched is self._content and event.type() in (
-                QEvent.Type.LayoutRequest, QEvent.Type.Resize):
-            QTimer.singleShot(0, self._fit_tail)      # after the layout is done
-        return super().eventFilter(watched, event)
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt's name)
         super().resizeEvent(event)
-        QTimer.singleShot(0, self._fit_tail)
+        self._tail_timer.start()
 
     def _fit_tail(self) -> None:
         """Everything from the last section's title down, plus the room, is as
@@ -415,7 +395,7 @@ class SettingsPage(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802 (Qt's name)
         super().showEvent(event)
-        QTimer.singleShot(0, self._fit_tail)
+        self._tail_timer.start()
         self._fill_default_boxes()      # the recent folders may have changed
         self.after_queue.blockSignals(True)    # a cancelled shutdown went back
         self._select(self.after_queue, self._settings.after_queue)
@@ -458,6 +438,7 @@ class SettingsPage(QWidget):
             self._controller.manager.set_speed_limit(self._settings.speed_limit)
             set_detailed_logging(self._settings.detailed_logs)
             self.data_note.setText(self.tr("Settings were reset."))
+            self._tail_timer.start()
 
     @staticmethod
     def _select(box: Choice, value) -> None:
@@ -468,27 +449,27 @@ class SettingsPage(QWidget):
                         key=lambda i: abs(box.itemData(i) - value))
         box.setCurrentIndex(index)
 
-    def _row(self, text: str, box: Choice) -> QHBoxLayout:
-        row = QHBoxLayout()
-        row.setSpacing(10)
-        row.addWidget(QLabel(text))
-        row.addWidget(box)
-        row.addStretch(1)
-        return row
+    def _choice(self, items, on_change) -> Choice:
+        box = Choice()
+        box.setMinimumWidth(200)
+        for key, name in items:
+            box.addItem(name, key)
+        box.currentIndexChanged.connect(on_change)
+        return box
 
-    def _on_gap(self) -> None:
-        self._settings.gap_seconds = self.gap.currentData()
+    def _on_gap(self, seconds: int) -> None:
+        self._settings.gap_seconds = seconds
         self._update_gap_warning()
 
     def _update_gap_warning(self) -> None:
-        self.gap_warning.setVisible(self.gap.currentData() < 30)
+        self._show_warning(self.gap_warning, self.gap.value() < 30)
 
     def _on_details_wait(self, enabled: bool) -> None:
         self._settings.details_wait = enabled
-        self.details_warning.setVisible(not enabled)
+        self._show_warning(self.details_warning, not enabled)
 
-    def _on_page_size(self) -> None:
-        self._settings.playlist_page_size = self.page_size.currentData()
+    def _on_page_size(self, count: int) -> None:
+        self._settings.playlist_page_size = count
 
     def _on_auto_retry(self, enabled: bool) -> None:
         self._settings.auto_retry = enabled

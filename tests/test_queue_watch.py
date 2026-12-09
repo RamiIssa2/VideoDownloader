@@ -1,11 +1,11 @@
 from types import SimpleNamespace
 
 from app.core.models import RecordState
-from app.core.queue_watch import QueueResult, QueueWatcher
+from app.core.queue_watch import QueueWatcher
 
 
 def rec(i, state):
-    return SimpleNamespace(id=i, state=state)
+    return SimpleNamespace(id=i, state=state, title=f"t{i}")
 
 
 def world(records, active=None, queue=(), retry=None):
@@ -19,7 +19,9 @@ def test_reports_once_when_the_queue_finishes():
     assert w.update(world([rec(1, RecordState.COMPLETE), rec(2, RecordState.UNFINISHED)],
                           active=2)) is None
     done = world([rec(1, RecordState.COMPLETE), rec(2, RecordState.ERROR)])
-    assert w.update(done) == QueueResult(1, 1)
+    result = w.update(done)
+    assert (result.finished, result.failed) == (1, 1)
+    assert result.finished_titles == ("t1",) and result.failed_titles == ("t2",)
     assert w.update(done) is None
 
 
@@ -39,4 +41,5 @@ def test_a_coming_retry_is_not_finished():
     w = QueueWatcher()
     w.update(world([rec(1, RecordState.UNFINISHED)], active=1))
     assert w.update(world([rec(1, RecordState.ERROR)], retry=1)) is None
-    assert w.update(world([rec(1, RecordState.COMPLETE)])) == QueueResult(1, 0)
+    result = w.update(world([rec(1, RecordState.COMPLETE)]))
+    assert (result.finished, result.failed) == (1, 0)

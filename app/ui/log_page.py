@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.infra.log_reader import (
+    DEBUG,
     ERROR,
     GROUPS,
     INFO,
@@ -35,10 +36,11 @@ from app.infra.log_reader import (
 )
 from app.ui.theme import COLORS, notifier
 from app.ui.widgets.choice import Choice
+from app.ui.widgets.popup_place import show_under
 from app.ui.widgets.page_header import INDENT, PageHeader
 from app.ui.widgets.common import plain_label
 
-_COLOUR_KEYS = {WARNING: "warning", ERROR: "error"}
+_COLOUR_KEYS = {DEBUG: "muted", WARNING: "warning", ERROR: "error"}
 
 
 class TypeFilter(QPushButton):
@@ -60,7 +62,8 @@ class TypeFilter(QPushButton):
         heading.setObjectName("muted")
         column.addWidget(heading)
         self._boxes = {}
-        for group, text in ((INFO, self.tr("Info")), (WARNING, self.tr("Warning")),
+        for group, text in ((DEBUG, self.tr("Debug")), (INFO, self.tr("Info")),
+                            (WARNING, self.tr("Warning")),
                             (ERROR, self.tr("Error"))):
             box = QCheckBox(text)
             box.setChecked(True)
@@ -83,9 +86,7 @@ class TypeFilter(QPushButton):
                      else self.tr("Filters ({})").format(1))
 
     def _open(self) -> None:
-        self.panel.adjustSize()
-        self.panel.move(self.mapToGlobal(QPoint(0, self.height() + 4)))
-        self.panel.show()
+        show_under(self.panel, self)
 
 
 class LogPage(QWidget):

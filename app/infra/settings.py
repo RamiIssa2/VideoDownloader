@@ -16,8 +16,6 @@ def default_settings_file() -> Path:
     return root / "VideoDownloader" / "settings.json"
 
 
-SPEED_LIMITS = (0, 250, 500, 1000, 2000)    # KB/s; 0 is no limit
-
 
 class Settings:
     def __init__(self, path: Path) -> None:
@@ -83,13 +81,16 @@ class Settings:
 
     @property
     def speed_limit(self) -> int:
-        """Download speed limit in KB/s (0: no limit)."""
+        """Download speed limit in KB/s: 0 (no limit) or 300 to 2000, in steps
+        of 100."""
         value = self._read().get("speed_limit")
-        return value if value in SPEED_LIMITS else 0
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            return 0
+        return min(2000, max(300, round(value / 100) * 100))
 
     @speed_limit.setter
     def speed_limit(self, kb: int) -> None:
-        self._write("speed_limit", kb if kb in SPEED_LIMITS else 0)
+        self._write("speed_limit", int(kb))
 
     @property
     def notify(self) -> bool:

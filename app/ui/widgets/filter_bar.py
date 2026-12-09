@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.filters import RecordFilter
+from app.ui.widgets.popup_place import show_under
 
 
 class _SearchBox(QLineEdit):
@@ -141,6 +142,4 @@ class FilterBar(QWidget):
 
     def _open(self) -> None:
         self.panel.fill(self._options)
-        corner = self.button.mapToGlobal(QPoint(0, self.button.height() + 4))
-        self.panel.move(corner)
-        self.panel.show()
+        show_under(self.panel, self.button, to_left=True)

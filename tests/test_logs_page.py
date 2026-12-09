@@ -49,10 +49,11 @@ def test_filter_and_sort_by_type(tmp_path):
     entries = read_entries(tmp_path)
     assert texts(filter_entries(entries, {"warning"})) == ["warning"]
     assert texts(filter_entries(entries, {"info", "error"})) == [
-        "info", "debug", "error", "critical"]          # debug is info, critical error
+        "info", "error", "critical"]                   # critical is an error
+    assert texts(filter_entries(entries, {"debug"})) == ["debug"]
     assert filter_entries(entries, set()) == []
     top = sort_entries(entries, "type_desc")
-    assert texts(top) == ["critical", "error", "warning", "debug", "info"]
+    assert texts(top) == ["critical", "error", "warning", "info", "debug"]
     low = sort_entries(entries, "type_asc")
     assert texts(low) == ["debug", "info", "warning", "critical", "error"]
 

@@ -14,10 +14,10 @@ _FIRST_LINE = re.compile(
     r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d{3} (\w+)\s+(\S+?): (.*)$")
 _STARTS_ENTRY = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} ")
 
-# The three kinds shown to the person, from the least to the most serious.
-INFO, WARNING, ERROR = "info", "warning", "error"
-GROUPS = (INFO, WARNING, ERROR)
-_RANK = {INFO: 0, WARNING: 1, ERROR: 2}
+# The kinds shown to the person, from the least to the most serious.
+DEBUG, INFO, WARNING, ERROR = "debug", "info", "warning", "error"
+GROUPS = (DEBUG, INFO, WARNING, ERROR)
+_RANK = {DEBUG: 0, INFO: 1, WARNING: 2, ERROR: 3}
 
 SORTS = ("date_desc", "date_asc", "type_desc", "type_asc")
 
@@ -42,11 +42,13 @@ class LogEntry:
 
 
 def group_of(level: str) -> str:
-    """DEBUG counts as Info and CRITICAL as Error."""
+    """CRITICAL counts as Error."""
     if level in ("ERROR", "CRITICAL"):
         return ERROR
     if level == "WARNING":
         return WARNING
+    if level == "DEBUG":
+        return DEBUG
     return INFO
 
 

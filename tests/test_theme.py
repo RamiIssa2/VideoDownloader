@@ -32,7 +32,11 @@ def test_new_settings_defaults(tmp_path):
         0, False, False, "nothing")
     s.speed_limit, s.notify, s.detailed_logs, s.after_queue = 500, True, True, "close"
     assert (s.speed_limit, s.notify, s.detailed_logs) == (500, True, True)
-    s.speed_limit = 123
+    s.speed_limit = 250            # an old value goes to the nearest step
+    assert s.speed_limit == 300
+    s.speed_limit = 9999
+    assert s.speed_limit == 2000
+    s.speed_limit = 0
     assert s.speed_limit == 0
     s.reset()
     assert (s.speed_limit, s.notify, s.detailed_logs, s.after_queue) == (

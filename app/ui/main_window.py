@@ -20,7 +20,6 @@ from app.core.manager import DownloadManager
 from app.core.queue_watch import QueueResult, QueueWatcher
 from app.core.table_view import Action
 from app.engine.ytdlp import YtDlpEngine
-from app.version import APP_NAME
 from app.infra.power import shut_down_pc
 from app.infra.settings import Settings
 from app.ui.download_area import DownloadArea
@@ -36,6 +35,10 @@ from app.ui.shutdown_dialog import ShutdownDialog
 from app.ui.help_page import HelpPage
 from app.ui.settings_page import SettingsPage
 from app.ui.widgets.floating import FloatingPanel
+
+
+def _short(title: str, limit: int = 100) -> str:
+    return title if len(title) <= limit else title[:limit - 1] + "…"
 
 
 class MainWindow(QMainWindow):
@@ -229,18 +232,30 @@ class MainWindow(QMainWindow):
     def _notify(self, result: QueueResult) -> None:
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
-        if result.failed and result.finished:
-            text = self.tr("{} finished, {} failed.").format(
-                result.finished, result.failed)
-        elif result.failed:
-            text = self.tr("{} failed.").format(result.failed)
+        see = self.tr("Open the app to see why.")
+        if result.finished + result.failed == 1:
+            name = _short((result.finished_titles + result.failed_titles)[0])
+            if result.failed:
+                title, text = self.tr("Download failed"), f"{name}. {see}"
+            else:
+                title, text = self.tr("Download finished"), name
         else:
-            text = self.tr("{} finished.").format(result.finished)
+            if result.finished and result.failed:
+                text = self.tr("{} finished, {} failed.").format(
+                    result.finished, result.failed)
+            elif result.failed:
+                text = self.tr("{} failed.").format(result.failed)
+            else:
+                text = self.tr("{} finished.").format(result.finished)
+            if result.failed:
+                text += " " + see
+            title = (self.tr("Downloads finished") if result.finished
+                     else self.tr("Downloads failed"))
         if self._tray is None:
             self._tray = QSystemTrayIcon(icon("info"), self)
         self._tray.show()                  # the message needs the icon
         self._tray.showMessage(
-            APP_NAME, text, QSystemTrayIcon.MessageIcon.Information, 8000)
+            title, text, QSystemTrayIcon.MessageIcon.Information, 8000)
         QTimer.singleShot(15000, self._tray.hide)
 
     def _ask_shutdown(self) -> None:

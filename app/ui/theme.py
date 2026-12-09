@@ -15,6 +15,7 @@ DARK = {
     "accent": "#3b82f6", "accent_hover": "#5a97f7", "button": "#35373c",
     "warning": "#f0b35a", "warning_soft": "#f7d6a3", "error": "#e5736b",
     "paused": "#6e727a", "hover": "#41444b",
+    "line": "#2c2e33", "row_hover": "#25272b",
     "scroll": "#52555c", "scroll_hover": "#767a83",
     "group_tint": "#25272c", "group_head": "#2f3238", "nav": "#1b1c1f",
 }
@@ -25,6 +26,7 @@ LIGHT = {
     "accent": "#2563eb", "accent_hover": "#1d4ed8", "button": "#e8eaef",
     "warning": "#7a4600", "warning_soft": "#a8690f", "error": "#c0362c",
     "paused": "#9aa1ab", "hover": "#dde1e8",
+    "line": "#dcdfe5", "row_hover": "#eceff4",
     "scroll": "#b6bbc4", "scroll_hover": "#8d939d",
     "group_tint": "#edeff3", "group_head": "#e0e4eb", "nav": "#eceef2",
 }
@@ -58,6 +60,21 @@ QWidget#warningBox {{ background: transparent; }}
 QFrame#warningDetails {{ background: transparent; border: none;
     border-left: 3px solid {muted}; margin-left: 2px; }}
 QFrame#warningDetails[kind="warning"] {{ border-left: 3px solid {warning_soft}; }}
+QFrame#settingRow {{ background: transparent; border: none;
+    border-bottom: 1px solid {line}; }}
+QFrame#settingRow:hover {{ background: {row_hover}; }}
+QFrame#settingRow QLabel, QFrame#settingRow QCheckBox,
+QFrame#settingRow QSlider {{ background: transparent; }}
+QFrame#settingRow QCheckBox::indicator {{ width: 16px; height: 16px; border: 2px solid {muted};
+    border-radius: 4px; background: {field}; }}
+QFrame#settingRow QCheckBox::indicator:hover {{ border-color: {accent_hover}; }}
+QFrame#settingRow QCheckBox::indicator:checked {{ background: {accent}; border-color: {accent};
+    image: url({assets}/check.svg); }}
+QSlider::groove:horizontal {{ height: 4px; background: {border}; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {accent}; border-radius: 2px; }}
+QSlider::handle:horizontal {{ width: 10px; height: 10px; margin: -6px 0;
+    border: 3px solid {accent}; border-radius: 8px; background: {text}; }}
+QSlider::handle:horizontal:hover {{ border-color: {accent_hover}; }}
 QWidget#floating {{ background: transparent; }}
 QWidget#card, QLabel#toast {{ background: {field}; border: 1px solid {border};
     border-radius: 8px; }}

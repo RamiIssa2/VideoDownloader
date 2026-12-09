@@ -62,6 +62,10 @@ class HelpPage(QWidget):
         # Room below the last section so that every title can reach the top.
         self._tail = QWidget()
         layout.addWidget(self._tail)
+        # A stretch takes any extra height. For a moment after a warning
+        # closes the page is taller than its new layout; without this the
+        # extra height was shared among the rows (they spread, then came back).
+        layout.addStretch(1)
         self._content = content
         self._bottom_margin = layout.contentsMargins().bottom()
         content.installEventFilter(self)

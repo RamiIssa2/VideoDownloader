@@ -1,6 +1,6 @@
 """Small helpers used by several widgets."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QCoreApplication, QEvent, Qt
 from PySide6.QtWidgets import QLabel
 
 
@@ -33,3 +33,13 @@ def plain_label(object_name: str = "") -> QLabel:
     label.setTextFormat(Qt.TextFormat.PlainText)
     label.setWordWrap(True)
     return label
+
+
+def flush_layouts() -> None:
+    """Finish every pending re-layout now. Opening or closing a text takes
+    several layout rounds (the text, then its wrapped height, then the page);
+    left to the event loop, the screen could be drawn between two rounds and
+    the page would jump. This is called after such a change, so only the final
+    state is ever drawn."""
+    for _ in range(8):
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
