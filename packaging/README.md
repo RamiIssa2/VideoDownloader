@@ -27,3 +27,15 @@ draws the default one (needs Pillow; not needed to build).
 ## Version
 
 `app\version.py` (`APP_VERSION`) is the only place to change it.
+
+## The installer (Inno Setup)
+
+1. `scripts\build.ps1` (without `-WithTools`), then
+2. `powershell -ExecutionPolicy Bypass -File .\scripts\make_installer.ps1`
+
+The result is `dist\installer\VideoDownloader-Setup-<version>.exe` and a
+`.sha256` file with its checksum (the self-update will use it). It installs for
+the current user only (no administrator prompt), into
+`%LOCALAPPDATA%\Programs\Video Downloader` unless another folder is chosen.
+The uninstaller asks whether to delete the settings, history and logs too
+(default: keep). Installer look: change the pictures in `packaging\installer`.

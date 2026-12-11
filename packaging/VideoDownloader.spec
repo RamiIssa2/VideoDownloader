@@ -48,6 +48,26 @@ a = Analysis(
     excludes=["tkinter", "pytest", "unittest"],
     noarchive=False,
 )
+# Qt files this app never uses (no QML, no PDF, no software OpenGL, no on-screen
+# keyboard, no Qt translations). Dropping them makes the app folder and the
+# installer smaller. If the built app ever fails to start, empty these lists.
+DROP_BINARIES = {"opengl32sw.dll", "d3dcompiler_47.dll", "qpdf.dll",
+                 "qtvirtualkeyboardplugin.dll"}
+DROP_PREFIXES = ("qt6quick", "qt6qml", "qt6pdf", "qt6virtualkeyboard")
+
+
+def _wanted_binary(entry):
+    name = Path(entry[0]).name.lower()
+    return name not in DROP_BINARIES and not name.startswith(DROP_PREFIXES)
+
+
+def _wanted_data(entry):
+    return "translations" not in entry[0].replace("\\", "/").split("/")
+
+
+a.binaries = [b for b in a.binaries if _wanted_binary(b)]
+a.datas = [d for d in a.datas if _wanted_data(d)]
+
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [],
