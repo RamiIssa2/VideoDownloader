@@ -29,5 +29,7 @@ def user_data_dir() -> Path:
     return root / "VideoDownloader"
 
 
-TOOLS_DIR = APP_DIR / "tools"
+# Developers can point this at another folder, e.g. an empty one to try the
+# first-start download (set the environment variable VIDEODOWNLOADER_TOOLS_DIR).
+TOOLS_DIR = Path(os.environ.get("VIDEODOWNLOADER_TOOLS_DIR") or APP_DIR / "tools")
 LOGS_DIR = user_data_dir() / "logs" if FROZEN else PROJECT_ROOT / "logs"

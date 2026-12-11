@@ -23,7 +23,9 @@ from app.engine.ytdlp import YtDlpEngine
 from app.infra.power import shut_down_pc
 from app.infra.settings import Settings
 from app.ui.download_area import DownloadArea
+from app.infra import toolsetup
 from app.ui.app_icon import app_icon
+from app.ui.tools_page import ToolsSetupPage
 from app.ui.downloads_controller import DownloadsController
 from app.ui.downloads_page import DownloadsPage
 from app.infra.paths import LOGS_DIR
@@ -47,6 +49,7 @@ class MainWindow(QMainWindow):
         self, engine: YtDlpEngine, settings: Settings, manager: DownloadManager
     ) -> None:
         super().__init__()
+        self._services_started = False
         self.setWindowTitle(self.tr("Video Downloader"))
         self.setMinimumSize(940, 560)
         self.resize(1140, 660)
@@ -106,17 +109,44 @@ class MainWindow(QMainWindow):
         layout.setSpacing(0)
         layout.addWidget(sidebar)
         layout.addWidget(self._pages, 1)
-        self.setCentralWidget(central)
+        # The tools page replaces everything until the tools are in place.
+        self._root = QStackedWidget()
+        self._root.addWidget(central)
+        self._tools_page = ToolsSetupPage(settings, TOOLS_DIR)
+        self._tools_page.ready.connect(self._tools_ready)
+        self._root.addWidget(self._tools_page)
+        self.setCentralWidget(self._root)
         self.floating = FloatingPanel(central)
         self.floating.toast.changed.connect(self._place_floating)
         self.about.notice.connect(self.floating.toast.show_text)
         self._tray = None
         self._watcher = QueueWatcher()
         self.controller.changed.connect(self._check_queue)
+        self.about.repair_requested.connect(self._show_tools_page)
+        problems = toolsetup.problems(toolsetup.check_tools(TOOLS_DIR))
+        if problems:
+            self._show_tools_page(toolsetup.check_tools(TOOLS_DIR))
+        else:
+            self._start_services()
+
+    def _start_services(self) -> None:
+        """What happens after the start, once the tools are in place."""
+        if self._services_started:
+            return
+        self._services_started = True
         # The automatic check (if switched on and due) runs shortly after start.
         QTimer.singleShot(3000, self.about.auto_check_if_due)
-        if not settings.guide_seen:
+        if not self._settings.guide_seen:
             QTimer.singleShot(600, self.show_guide)
+
+    def _show_tools_page(self, status) -> None:
+        self._tools_page.show_problems(status)
+        self._root.setCurrentWidget(self._tools_page)
+
+    def _tools_ready(self) -> None:
+        self._root.setCurrentIndex(0)
+        self.about.worker.read_versions()
+        self._start_services()
 
     def show_guide(self) -> None:
         if getattr(self, "_guide", None) is not None:

@@ -52,6 +52,18 @@ HELP = [
      "The old version is kept as a backup, and Restore version puts it back. "
      "An automatic check can be turned on in About; it is off at first. "
      "Updates can't run while a download is running."),
+    ("The tools (yt-dlp, ffmpeg, deno)",
+     "The app needs three free tools. They are not part of the installer: on "
+     "the first start the app shows a Get the tools screen and downloads them "
+     "once, from their official pages on GitHub, and checks each file against "
+     "the checksum published with it. A stopped download continues where it "
+     "stopped. The connection choice on that screen works like the one in "
+     "About.\n\n"
+     "At every start the app only checks that the files are there and have "
+     "their size, which is instant. If one is missing or cut off (an antivirus "
+     "program may remove files), the screen comes back as Repair the tools and "
+     "downloads only what is needed. In About, Check the tools reads every file "
+     "and compares it with what was installed."),
     ("Speed, notifications and shutting down",
      "Settings can limit the download speed, so a slow connection stays usable "
      "for other things. It applies to the next download that starts.\n\n"

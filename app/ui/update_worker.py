@@ -7,7 +7,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QObject, Signal
 
 from app.core.models import ConnectionMode
-from app.infra import updates
+from app.infra import toolsetup, updates
 
 
 class UpdateWorker(QObject):
@@ -15,6 +15,7 @@ class UpdateWorker(QObject):
     checked = Signal(str)             # the newest version
     check_failed = Signal(str)        # a message that is safe to show
     finished = Signal(bool, str)      # ok, message (update or restore)
+    tools_checked = Signal(object)    # {component: ok / missing / damaged}
 
     def __init__(self, tools_dir) -> None:
         super().__init__()
@@ -57,3 +58,8 @@ class UpdateWorker(QObject):
             r = updates.restore_backup(self._tools)
             self.finished.emit(r.ok, r.message)
         self._run(job)
+
+    def check_tools(self) -> None:
+        """The thorough check: reads every tool file and compares its hash."""
+        self._run(lambda: self.tools_checked.emit(
+            toolsetup.check_tools(self._tools, deep=True)))

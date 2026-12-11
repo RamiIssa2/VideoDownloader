@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QVBoxLayout, QWidget)
 
 from app.core.models import ConnectionMode
-from app.infra import updates
+from app.infra import toolsetup, updates
 from app.infra.settings import Settings
 from app.ui.update_worker import UpdateWorker
 from app.ui.widgets.choice import Choice
@@ -29,6 +29,7 @@ GAP_LABELS = {"day": "Once a day", "week": "Once a week", "month": "Once a month
 class AboutPage(QWidget):
     notice = Signal(str)       # a short message for the floating toast
     badge = Signal(bool)       # show or hide the blue dot on the sidebar button
+    repair_requested = Signal(object)   # {tool: status}: open the tools screen
 
     def __init__(self, settings: Settings, tools_dir, controller) -> None:
         super().__init__()
@@ -42,6 +43,7 @@ class AboutPage(QWidget):
         self.worker.checked.connect(self._on_checked)
         self.worker.check_failed.connect(self._on_check_failed)
         self.worker.finished.connect(self._on_finished)
+        self.worker.tools_checked.connect(self._on_tools_checked)
 
         page = QVBoxLayout(self)
         page.setContentsMargins(0, 0, 0, 0)
@@ -120,9 +122,16 @@ class AboutPage(QWidget):
             self.tr("Other tools: ffmpeg and deno are shown only."), "",
             object_name="muted")
         layout.addWidget(self.tools_info)
+        tools_row = QHBoxLayout()
+        tools_row.setSpacing(10)
         self.folder_button = QPushButton(self.tr("Open tools folder"))
         self.folder_button.clicked.connect(lambda _c=False: self._open_tools())
-        layout.addWidget(self.folder_button)
+        tools_row.addWidget(self.folder_button)
+        self.verify_button = QPushButton(self.tr("Check the tools"))
+        self.verify_button.clicked.connect(lambda _c=False: self._verify_tools())
+        tools_row.addWidget(self.verify_button)
+        tools_row.addStretch(1)
+        layout.addLayout(tools_row)
         root.addStretch(1)
         self._load()
         self.worker.read_versions()      # also sets the dot at the start
@@ -271,6 +280,21 @@ class AboutPage(QWidget):
 
     def _on_gap(self) -> None:
         self._settings.update_gap = self.gap.currentData()
+
+    def _verify_tools(self) -> None:
+        if self.worker.busy:
+            return
+        self.verify_button.setEnabled(False)
+        self.notice.emit(self.tr("Checking the tools…"))
+        self.worker.check_tools()
+
+    def _on_tools_checked(self, status: dict) -> None:
+        self.worker.busy = False
+        self.verify_button.setEnabled(True)
+        if toolsetup.problems(status):
+            self.repair_requested.emit(status)
+        else:
+            self.notice.emit(self.tr("All the tools are fine."))
 
     def _open_tools(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._tools)))

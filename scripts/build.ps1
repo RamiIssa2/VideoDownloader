@@ -2,7 +2,10 @@
 # Run from the project folder:
 #   powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1
 # Add -Zip to also make dist\VideoDownloader-<version>-portable.zip
-param([switch]$Zip)
+# Add -WithTools to copy your tools\ folder into the result (for offline tests).
+# Without it the app has no tools and downloads them on its first start, like
+# the installer will.
+param([switch]$Zip, [switch]$WithTools)
 
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot)
@@ -15,10 +18,14 @@ function Check($what) {
 
 if (-not (Test-Path $py)) { throw "No .venv found. Run this from the project folder." }
 
-Step "1/5 Checking the tools folder"
-$needed = "yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe", "deno.exe"
-$missing = $needed | Where-Object { -not (Test-Path ".\tools\$_") }
-if ($missing) { throw "Missing in tools: $($missing -join ', ')" }
+Step "1/5 Checking the tools folder (only with -WithTools)"
+if ($WithTools) {
+    $needed = "yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe", "deno.exe"
+    $missing = $needed | Where-Object { -not (Test-Path ".\tools\$_") }
+    if ($missing) { throw "Missing in tools: $($missing -join ', ')" }
+} else {
+    Write-Host "Skipped: the app downloads its tools on the first start."
+}
 
 Step "2/5 Installing PyInstaller into .venv (once; needs internet)"
 & $py -m pip install --disable-pip-version-check pyinstaller
@@ -30,9 +37,14 @@ Step "3/5 Building (a few minutes)"
 Check "PyInstaller"
 
 $out = ".\dist\VideoDownloader"
-Step "4/5 Copying the tools"
-New-Item -ItemType Directory -Force "$out\tools" | Out-Null
-foreach ($name in $needed) { Copy-Item ".\tools\$name" "$out\tools\$name" -Force }
+Step "4/5 Tools"
+if ($WithTools) {
+    New-Item -ItemType Directory -Force "$out\tools" | Out-Null
+    Get-ChildItem ".\tools" -File | ForEach-Object { Copy-Item $_.FullName "$out\tools\$($_.Name)" -Force }
+    Write-Host "Copied your tools folder."
+} else {
+    Write-Host "No tools copied."
+}
 
 Step "5/5 Checking the result"
 $ok = $true

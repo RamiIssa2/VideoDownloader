@@ -4,14 +4,16 @@ Build the app (from the project folder):
 
     powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1
 
-The result is `dist\VideoDownloader\VideoDownloader.exe` (with the `tools`
-folder beside it). Add `-Zip` to also get a zip for trying it on another PC.
+The result is `dist\VideoDownloader\VideoDownloader.exe`. It has **no tools**: the
+app downloads them on its first start (like the installer will). Add
+`-WithTools` to copy your own `tools` folder in (offline tests) and `-Zip` to
+also get a zip for trying it on another PC.
 
 ## Where things live
 
 | What | Developing | Installed app |
 |---|---|---|
-| tools (yt-dlp, ffmpeg, deno) | `tools\` in the project | `tools\` in the install folder |
+| tools (yt-dlp, ffmpeg, deno) | `tools\` in the project | `tools\` in the install folder (downloaded on first start; `tools.json` records them) |
 | logs | `logs\` in the project | `%LOCALAPPDATA%\VideoDownloader\logs` |
 | settings, history | `%LOCALAPPDATA%\VideoDownloader` | the same |
 
