@@ -13,8 +13,10 @@ from PySide6.QtWidgets import (
     QScrollArea, QVBoxLayout, QWidget)
 
 from app.core.models import ConnectionMode
-from app.infra import toolsetup, updates
+from app.infra import appupdate, toolsetup, updates
+from app.infra.paths import FROZEN
 from app.infra.settings import Settings
+from app.ui.app_update_worker import AppUpdateWorker
 from app.ui.update_worker import UpdateWorker
 from app.ui.widgets.choice import Choice
 from app.ui.widgets.common import plain_label
@@ -30,6 +32,7 @@ class AboutPage(QWidget):
     notice = Signal(str)       # a short message for the floating toast
     badge = Signal(bool)       # show or hide the blue dot on the sidebar button
     repair_requested = Signal(object)   # {tool: status}: open the tools screen
+    install_requested = Signal(str)     # the checked installer: run it and close
 
     def __init__(self, settings: Settings, tools_dir, controller) -> None:
         super().__init__()
@@ -44,6 +47,21 @@ class AboutPage(QWidget):
         self.worker.check_failed.connect(self._on_check_failed)
         self.worker.finished.connect(self._on_finished)
         self.worker.tools_checked.connect(self._on_tools_checked)
+        self._release = None           # the newest release found by a check
+        self._setup_path = ""          # a downloaded and checked installer
+        self._app_silent = False
+        self._install_after_check = False
+        self.app_worker = AppUpdateWorker()
+        self.app_worker.checked.connect(self._on_app_checked)
+        self.app_worker.check_failed.connect(self._on_app_check_failed)
+        self.app_worker.progress.connect(self._on_app_progress)
+        self.app_worker.downloaded.connect(self._on_app_downloaded)
+        self.app_worker.failed.connect(self._on_app_failed)
+        self.app_worker.stopped.connect(self._on_app_stopped)
+        try:
+            appupdate.cleanup_old(self.app_worker.folder(), APP_VERSION)
+        except OSError:
+            pass
 
         page = QVBoxLayout(self)
         page.setContentsMargins(0, 0, 0, 0)
@@ -61,6 +79,29 @@ class AboutPage(QWidget):
         root.setSpacing(12)
         _title, layout = add_section(root, APP_NAME, first=True)
         layout.addWidget(QLabel(self.tr("Version {}").format(APP_VERSION)))
+        app_row = QHBoxLayout()
+        app_row.setSpacing(10)
+        self.app_check_button = QPushButton(self.tr("Check for app updates"))
+        self.app_check_button.clicked.connect(lambda _c=False: self.check_app(False))
+        app_row.addWidget(self.app_check_button)
+        self.app_install_button = QPushButton("")
+        self.app_install_button.setObjectName("primary")
+        self.app_install_button.clicked.connect(lambda _c=False: self._app_install())
+        app_row.addWidget(self.app_install_button)
+        self.app_stop_button = QPushButton(self.tr("Stop"))
+        self.app_stop_button.clicked.connect(lambda _c=False: self.app_worker.cancel())
+        self.app_stop_button.hide()
+        app_row.addWidget(self.app_stop_button)
+        app_row.addStretch(1)
+        layout.addLayout(app_row)
+        self.app_status = plain_label("muted")
+        layout.addWidget(self.app_status)
+        self.app_bar = QProgressBar()
+        self.app_bar.setRange(0, 1000)
+        self.app_bar.setTextVisible(False)
+        self.app_bar.setFixedHeight(6)
+        self.app_bar.hide()
+        layout.addWidget(self.app_bar)
         _title, layout = add_section(root, self.tr("yt-dlp"), first=False)
         self.version_label = QLabel("")
         layout.addWidget(self.version_label)
@@ -162,7 +203,8 @@ class AboutPage(QWidget):
     def _refresh_buttons(self) -> None:
         known = self._pending()
         newer = bool(known)
-        self.badge.emit(newer)
+        self.badge.emit(newer or bool(self._pending_app()))
+        self._refresh_app()
         self.update_button.setVisible(newer)
         self.update_button.setText(self.tr("Update yt-dlp to {}").format(known))
         self.update_button.setEnabled(not self._controller.is_downloading())
@@ -173,6 +215,126 @@ class AboutPage(QWidget):
         self.restore_button.setVisible(backup is not None)
         self.restore_button.setText(self.tr("Restore version {}").format(backup))
         self.restore_button.setEnabled(not self._controller.is_downloading())
+
+    # ----- the app's own update -----
+
+    def _pending_app(self) -> str:
+        known = self._settings.known_app_update
+        return known if known and updates.is_newer(known, APP_VERSION) else ""
+
+    def _refresh_app(self) -> None:
+        known = self._pending_app()
+        downloading = self.app_worker.busy and self.app_stop_button.isVisible()
+        self.app_install_button.setVisible(bool(known) and not downloading)
+        if self._setup_path:
+            self.app_install_button.setText(self.tr("Install and restart"))
+        else:
+            self.app_install_button.setText(
+                self.tr("Download and install {}").format(known))
+        busy = self._controller.is_downloading()
+        can = FROZEN and not self.app_worker.busy
+        self.app_install_button.setEnabled(can and not (busy and bool(self._setup_path)))
+        if not FROZEN:
+            self.app_install_button.setToolTip(
+                self.tr("Updates are installed only in the installed app."))
+        elif busy and self._setup_path:
+            self.app_install_button.setToolTip(self.tr("Wait until the downloads finish."))
+        else:
+            self.app_install_button.setToolTip("")
+
+    def check_app(self, silent: bool) -> None:
+        if self.app_worker.busy:
+            return
+        self._app_silent = silent
+        if not silent:
+            self.app_status.setText(self.tr("Checking…"))
+            self.app_check_button.setEnabled(False)
+        log.info("Checking for a newer app version (%s)",
+                 "automatic" if silent else "asked")
+        self.app_worker.check(self._connection())
+
+    def _on_app_checked(self, release) -> None:
+        self.app_check_button.setEnabled(True)
+        self._release = release
+        log.info("Update check: newest app version is %s", release.version)
+        if updates.is_newer(release.version, APP_VERSION):
+            self._settings.known_app_update = release.version
+            if self._app_silent:
+                self.notice.emit(self.tr("A new version of Video Downloader ({}) is "
+                                         "available. See it in the About page.")
+                                 .format(release.version))
+            else:
+                self.app_status.setText(
+                    self.tr("Version {} is available.").format(release.version))
+            if self._install_after_check:
+                self._install_after_check = False
+                self._app_install()
+        else:
+            self._settings.known_app_update = ""
+            self._install_after_check = False
+            if not self._app_silent:
+                self.app_status.setText(self.tr("Video Downloader is up to date."))
+        self.badge.emit(bool(self._pending()) or bool(self._pending_app()))
+        self._refresh_app()
+
+    def _on_app_check_failed(self, message: str) -> None:
+        self.app_check_button.setEnabled(True)
+        self._install_after_check = False
+        if not self._app_silent:
+            self.app_status.setText(message)
+
+    def _app_install(self) -> None:
+        """The button: download the installer, then (a second click) run it."""
+        if self._setup_path:
+            if self._controller.is_downloading():
+                self.app_status.setText(self.tr("Wait until the downloads finish."))
+                return
+            self.app_status.setText(self.tr("Installing… the app closes and starts again."))
+            self.install_requested.emit(self._setup_path)
+            return
+        if self.app_worker.busy:
+            return
+        if self._release is None or not updates.is_newer(self._release.version, APP_VERSION):
+            self._install_after_check = True        # look again first
+            self.check_app(False)
+            return
+        self.app_bar.setValue(0)
+        self.app_bar.show()
+        self.app_stop_button.show()
+        self.app_check_button.setEnabled(False)
+        self.app_status.setText(self.tr("Downloading…"))
+        self.app_worker.download(self._release, self._connection())
+        self._refresh_app()
+
+    def _on_app_progress(self, done, total) -> None:
+        if total and total > 0:
+            self.app_bar.setValue(int(done * 1000 / total))
+            self.app_status.setText(self.tr("Downloading: {} of {} MB").format(
+                done // 2**20, total // 2**20))
+        else:
+            self.app_status.setText(self.tr("Downloading: {} MB").format(done // 2**20))
+
+    def _after_app_download(self) -> None:
+        self.app_bar.hide()
+        self.app_stop_button.hide()
+        self.app_check_button.setEnabled(True)
+
+    def _on_app_downloaded(self, path: str) -> None:
+        self._setup_path = path
+        self._after_app_download()
+        self.app_status.setText(self.tr("Downloaded and checked. Click Install and "
+                                        "restart when you are ready."))
+        self._refresh_app()
+
+    def _on_app_failed(self, message: str) -> None:
+        self._after_app_download()
+        self.app_status.setText(message)
+        self._refresh_app()
+
+    def _on_app_stopped(self) -> None:
+        self._after_app_download()
+        self.app_status.setText(self.tr("Stopped. Click Download and install to continue."))
+        self._refresh_app()
 
     def _connection(self) -> ConnectionMode:
         return (ConnectionMode.DIRECT if self._settings.update_direct
@@ -213,6 +375,7 @@ class AboutPage(QWidget):
         if s.auto_update_check and updates.is_due(
                 s.last_update_check, s.update_gap, datetime.now()):
             self.check(True)
+            self.check_app(True)
 
     def _on_checked(self, tag: str) -> None:
         s = self._settings

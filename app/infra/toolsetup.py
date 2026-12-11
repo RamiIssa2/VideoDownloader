@@ -191,6 +191,9 @@ def _fetch_text(open_url: Opener, url: str) -> str:
         raise ToolError("A download page could not be reached.") from error
 
 
+fetch_text = _fetch_text            # used by the app self-update too
+
+
 # ----- what to download -----
 
 @dataclass(frozen=True)

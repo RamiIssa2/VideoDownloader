@@ -1,5 +1,8 @@
 """The application's main window: a sidebar and one widget per page."""
 
+import logging
+from pathlib import Path
+
 from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -23,7 +26,7 @@ from app.engine.ytdlp import YtDlpEngine
 from app.infra.power import shut_down_pc
 from app.infra.settings import Settings
 from app.ui.download_area import DownloadArea
-from app.infra import toolsetup
+from app.infra import appupdate, toolsetup
 from app.ui.app_icon import app_icon
 from app.ui.tools_page import ToolsSetupPage
 from app.ui.downloads_controller import DownloadsController
@@ -38,6 +41,8 @@ from app.ui.shutdown_dialog import ShutdownDialog
 from app.ui.help_page import HelpPage
 from app.ui.settings_page import SettingsPage
 from app.ui.widgets.floating import FloatingPanel
+
+log = logging.getLogger(__name__)
 
 
 def _short(title: str, limit: int = 100) -> str:
@@ -123,6 +128,7 @@ class MainWindow(QMainWindow):
         self._watcher = QueueWatcher()
         self.controller.changed.connect(self._check_queue)
         self.about.repair_requested.connect(self._show_tools_page)
+        self.about.install_requested.connect(self._install_update)
         problems = toolsetup.problems(toolsetup.check_tools(TOOLS_DIR))
         if problems:
             self._show_tools_page(toolsetup.check_tools(TOOLS_DIR))
@@ -138,6 +144,17 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(3000, self.about.auto_check_if_due)
         if not self._settings.guide_seen:
             QTimer.singleShot(600, self.show_guide)
+
+    def _install_update(self, setup: str) -> None:
+        """Start the checked installer, then close so it can replace the app."""
+        try:
+            appupdate.start_installer(Path(setup))
+        except OSError:
+            log.warning("The installer could not be started", exc_info=True)
+            self.about.notice.emit(self.tr("The installer could not be started."))
+            return
+        log.info("Installing the update; closing the app")
+        self.close()
 
     def _show_tools_page(self, status) -> None:
         self._tools_page.show_problems(status)

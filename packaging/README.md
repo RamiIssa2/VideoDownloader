@@ -39,3 +39,7 @@ the current user only (no administrator prompt), into
 `%LOCALAPPDATA%\Programs\Video Downloader` unless another folder is chosen.
 The uninstaller asks whether to delete the settings, history and logs too
 (default: keep). Installer look: change the pictures in `packaging\installer`.
+
+## Releases
+
+See `RELEASING.md` (what to upload to GitHub Releases, step by step).

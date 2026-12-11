@@ -172,6 +172,16 @@ class Settings:
     def known_update(self, value: str) -> None:
         self._write("known_update", value or "")
 
+    @property
+    def known_app_update(self) -> str:
+        """The newer app version found by the last check, or ""."""
+        value = self._read().get("known_app_update")
+        return value if isinstance(value, str) else ""
+
+    @known_app_update.setter
+    def known_app_update(self, value: str) -> None:
+        self._write("known_app_update", value or "")
+
     # ----- folders: recent ones, a default per source, the last used per source
 
     MAX_RECENT_FOLDERS = 5

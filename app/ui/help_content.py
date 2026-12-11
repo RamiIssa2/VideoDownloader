@@ -52,6 +52,18 @@ HELP = [
      "The old version is kept as a backup, and Restore version puts it back. "
      "An automatic check can be turned on in About; it is off at first. "
      "Updates can't run while a download is running."),
+    ("Updating the app",
+     "In About, Check for app updates looks at the newest release on the "
+     "project's GitHub page. If there is a newer version, a button Download "
+     "and install appears (and a blue dot on About). Nothing is downloaded or "
+     "installed without your click. The downloaded installer is checked "
+     "against the checksum published with the release; then Install and "
+     "restart closes the app, installs and starts it again. It never installs "
+     "while a download is running. Your settings and history stay.\n\n"
+     "With the automatic check switched on, this check happens together with "
+     "the yt-dlp check, and uses the same connection choice.\n\n"
+     "The installer is not digitally signed (that costs money), so Windows "
+     "may show an unknown publisher notice if you run it by hand."),
     ("The tools (yt-dlp, ffmpeg, deno)",
      "The app needs three free tools. They are not part of the installer: on "
      "the first start the app shows a Get the tools screen and downloads them "

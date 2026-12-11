@@ -55,11 +55,20 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Start {#AppName}"; Flags: nowait postinstall skipifsilent
 
+; Started by the app's self-update (the installer gets /LAUNCH=1): the app
+; starts again after a silent install.
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: LaunchAfterUpdate
+
 [UninstallDelete]
 ; The tools were downloaded by the app, so the uninstaller doesn't know them.
 Type: filesandordirs; Name: "{app}\tools"
 
 [Code]
+function LaunchAfterUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:LAUNCH|0}') = '1';
+end;
+
 // Asks, when uninstalling, whether the settings, history and logs go too.
 // Keeping them is the default. A silent uninstall always keeps them.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
