@@ -23,6 +23,7 @@ from app.engine.ytdlp import YtDlpEngine
 from app.infra.power import shut_down_pc
 from app.infra.settings import Settings
 from app.ui.download_area import DownloadArea
+from app.ui.app_icon import app_icon
 from app.ui.downloads_controller import DownloadsController
 from app.ui.downloads_page import DownloadsPage
 from app.infra.paths import LOGS_DIR
@@ -252,7 +253,7 @@ class MainWindow(QMainWindow):
             title = (self.tr("Downloads finished") if result.finished
                      else self.tr("Downloads failed"))
         if self._tray is None:
-            self._tray = QSystemTrayIcon(icon("info"), self)
+            self._tray = QSystemTrayIcon(app_icon(), self)
         self._tray.show()                  # the message needs the icon
         self._tray.showMessage(
             title, text, QSystemTrayIcon.MessageIcon.Information, 8000)

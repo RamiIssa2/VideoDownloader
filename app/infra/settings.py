@@ -2,18 +2,16 @@
 
 import json
 import logging
-import os
 from pathlib import Path
 
 from app.core.output import AUDIO_FORMATS, VIDEO_FORMATS
+from app.infra.paths import user_data_dir
 
 log = logging.getLogger(__name__)
 
 
 def default_settings_file() -> Path:
-    base = os.environ.get("LOCALAPPDATA")
-    root = Path(base) if base else Path.home() / ".config"
-    return root / "VideoDownloader" / "settings.json"
+    return user_data_dir() / "settings.json"
 
 
 

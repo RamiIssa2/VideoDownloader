@@ -13,6 +13,7 @@ from app.infra.pending import PendingStore
 from app.infra.seen_playlists import SeenPlaylists
 from app.infra.paths import LOGS_DIR, TOOLS_DIR
 from app.infra.settings import Settings, default_settings_file
+from app.ui.app_icon import app_icon
 from app.ui.main_window import MainWindow
 from app.ui.theme import apply_theme
 
@@ -20,7 +21,20 @@ from app.ui.theme import apply_theme
 def _log_unexpected_error(kind, value, traceback) -> None:
     logging.getLogger("app").critical(
         "Unhandled error", exc_info=(kind, value, traceback))
-    sys.__excepthook__(kind, value, traceback)
+    if sys.stderr is not None:          # the packaged app has no console
+        sys.__excepthook__(kind, value, traceback)
+
+
+def _own_taskbar_identity() -> None:
+    """Without this, Windows may group the window under Python's icon."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            "VideoDownloader.App")
+    except (AttributeError, OSError):
+        pass
 
 
 def main() -> int:
@@ -28,8 +42,10 @@ def main() -> int:
     setup_logging(LOGS_DIR)
     sys.excepthook = _log_unexpected_error
 
+    _own_taskbar_identity()
     app = QApplication(sys.argv)
     app.setApplicationName("Video Downloader")
+    app.setWindowIcon(app_icon())
     settings_file = default_settings_file()
     settings = Settings(settings_file)
     apply_theme(app, settings.theme, settings.text_size)
