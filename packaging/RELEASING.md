@@ -13,6 +13,7 @@ The release tag is the version with a "v": version `0.9` -> tag `v0.9`.
 
 1. Change `APP_VERSION` in `app/version.py`, run the tests, commit and push.
 2. Build: `scripts\build.ps1` (no `-WithTools`), then `scripts\make_installer.ps1`.
+   Always build AFTER changing the version (make_installer.ps1 refuses a build with another version).
 3. Install the new installer on your PC once and check it starts.
 4. On GitHub open the repository -> **Releases** (right side) -> **Draft a new release**.
 5. **Choose a tag** -> type `v0.9` -> **Create new tag: v0.9 on publish**. Target: `main`.

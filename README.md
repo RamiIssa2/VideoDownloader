@@ -44,7 +44,7 @@ when running from source (the packaged app downloads them itself). To build the
 installer see [packaging/README.md](packaging/README.md); to publish a release
 see [packaging/RELEASING.md](packaging/RELEASING.md).
 
-## Licence
+## License
 
 MIT, see [LICENSE](LICENSE). Third-party software: see
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

@@ -55,6 +55,7 @@ class MainWindow(QMainWindow):
     ) -> None:
         super().__init__()
         self._services_started = False
+        self.setWindowIcon(app_icon())      # the taskbar button uses this
         self.setWindowTitle(self.tr("Video Downloader"))
         self.setMinimumSize(940, 560)
         self.resize(1140, 660)

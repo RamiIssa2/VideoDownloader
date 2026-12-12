@@ -22,6 +22,14 @@ if (Test-Path ".\dist\VideoDownloader\tools") {
 }
 
 $version = (& $py -c "from app.version import APP_VERSION; print(APP_VERSION)").Trim()
+
+# The installer takes its name from app\version.py, but its content from the
+# build. If the version was changed after the build, they would not match.
+$expected = (& $py -c "import re; from app.version import APP_VERSION as v; n=[int(x) for x in re.findall(r'\d+', v.split(' ')[0])][:4]; n+=[0]*(4-len(n)); print('.'.join(map(str,n)))").Trim()
+$built = (Get-Item ".\dist\VideoDownloader\VideoDownloader.exe").VersionInfo.FileVersion
+if ($built -ne $expected) {
+    throw "The build is version $built but app\version.py says $expected. Run scripts\build.ps1 again, then this script."
+}
 Write-Host "Making the installer for version $version ..." -ForegroundColor Cyan
 & $iscc "/DAppVersion=$version" ".\packaging\VideoDownloader.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed (exit code $LASTEXITCODE). Copy the text above and send it." }
