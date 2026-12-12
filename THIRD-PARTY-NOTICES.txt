@@ -3,8 +3,9 @@ Video Downloader - third-party software
 
 Video Downloader itself is under the MIT license (see LICENSE). It uses the
 free software below. This file names each part, its license and where to get
-its source code. The license texts that come with the bundled parts are in the
-"licenses" folder next to this file.
+its source code. The "licenses" folder next to this file holds the full texts
+of the GNU LGPL 3.0 (with the GNU GPL 3.0 it builds on) and the Apache 2.0
+license, plus the license files that come with PySide6.
 
 
 1. Inside the installer
@@ -22,13 +23,13 @@ Qt 6 (LGPL-3.0)
   Source code: https://code.qt.io/ and https://download.qt.io/
   Qt for Python: https://code.qt.io/cgit/pyside/pyside-setup.git
   Third-party parts inside Qt: https://doc.qt.io/qt-6/licenses-used-in-qt.html
-  License text: https://www.gnu.org/licenses/lgpl-3.0.html
+  License text: licenses\LGPL-3.0.txt (and https://www.gnu.org/licenses/lgpl-3.0.html)
 
 PyInstaller bootloader (GPL-2.0 with the PyInstaller exception, which allows
 using it for any application)
   https://github.com/pyinstaller/pyinstaller/blob/develop/COPYING.txt
 
-OpenSSL (Apache-2.0)
+OpenSSL (Apache-2.0, see licenses\Apache-2.0.txt)
   https://www.openssl.org/source/license.html
 
 SQLite (public domain)

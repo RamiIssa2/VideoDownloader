@@ -50,6 +50,7 @@ Step "4b/5 License files"
 Copy-Item .\LICENSE, .\THIRD-PARTY-NOTICES.txt $out -Force
 $lic = "$out\licenses"
 New-Item -ItemType Directory -Force $lic | Out-Null
+Copy-Item .\licenses\* $lic -Force      # LGPL, GPL and Apache texts kept in the repo
 $copied = 0
 Get-ChildItem ".\.venv\Lib\site-packages" -Directory -Filter "*.dist-info" |
     Where-Object { $_.Name -match '^(pyside6|shiboken6)' } | ForEach-Object {
