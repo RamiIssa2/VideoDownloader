@@ -9,8 +9,8 @@ from datetime import datetime
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton,
-    QScrollArea, QVBoxLayout, QWidget)
+    QCheckBox, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QProgressBar,
+    QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 from app.core.models import ConnectionMode
 from app.infra import appupdate, toolsetup, updates
@@ -96,6 +96,13 @@ class AboutPage(QWidget):
         layout.addLayout(app_row)
         self.app_status = plain_label("muted")
         layout.addWidget(self.app_status)
+        # What is new in the available version: plain text, a fixed height,
+        # scrolls inside, so a long description never grows the page.
+        self.app_notes = QPlainTextEdit()
+        self.app_notes.setReadOnly(True)
+        self.app_notes.setMaximumHeight(110)
+        self.app_notes.hide()
+        layout.addWidget(self.app_notes)
         self.app_bar = QProgressBar()
         self.app_bar.setRange(0, 1000)
         self.app_bar.setTextVisible(False)
@@ -224,6 +231,11 @@ class AboutPage(QWidget):
 
     def _refresh_app(self) -> None:
         known = self._pending_app()
+        shown = (self._release is not None and self._release.version == known
+                 and bool(self._release.notes))
+        if shown:
+            self.app_notes.setPlainText(self._release.notes)
+        self.app_notes.setVisible(bool(known) and shown)
         downloading = self.app_worker.busy and self.app_stop_button.isVisible()
         self.app_install_button.setVisible(bool(known) and not downloading)
         if self._setup_path:

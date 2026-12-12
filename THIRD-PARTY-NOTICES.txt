@@ -1,0 +1,56 @@
+Video Downloader - third-party software
+=======================================
+
+Video Downloader itself is under the MIT license (see LICENSE). It uses the
+free software below. This file names each part, its license and where to get
+its source code. The license texts that come with the bundled parts are in the
+"licenses" folder next to this file.
+
+
+1. Inside the installer
+-----------------------
+
+Python 3 (PSF License)
+  https://docs.python.org/3/license.html
+
+PySide6 and shiboken6 - Qt for Python (LGPL-3.0)
+Qt 6 (LGPL-3.0)
+  The user interface is built with Qt through PySide6. These libraries are
+  used unchanged and as separate files (the .dll and .pyd files in the
+  "_internal" folder of the installed app), so they can be replaced by another
+  compatible version of the same libraries.
+  Source code: https://code.qt.io/ and https://download.qt.io/
+  Qt for Python: https://code.qt.io/cgit/pyside/pyside-setup.git
+  Third-party parts inside Qt: https://doc.qt.io/qt-6/licenses-used-in-qt.html
+  License text: https://www.gnu.org/licenses/lgpl-3.0.html
+
+PyInstaller bootloader (GPL-2.0 with the PyInstaller exception, which allows
+using it for any application)
+  https://github.com/pyinstaller/pyinstaller/blob/develop/COPYING.txt
+
+OpenSSL (Apache-2.0)
+  https://www.openssl.org/source/license.html
+
+SQLite (public domain)
+  https://www.sqlite.org/copyright.html
+
+Small libraries that come with Python and PyInstaller (for example zlib,
+libffi, bzip2, liblzma) under permissive licenses.
+
+
+2. Downloaded by the app on its first start (not part of the installer)
+-----------------------------------------------------------------------
+
+The app downloads these from their official GitHub pages and runs them as
+separate programs:
+
+yt-dlp (Unlicense / public domain)
+  https://github.com/yt-dlp/yt-dlp
+
+FFmpeg - the LGPL "shared" build made by BtbN (LGPL-2.1 or later)
+  https://github.com/BtbN/FFmpeg-Builds
+  https://ffmpeg.org/legal.html
+  Source code of FFmpeg: https://ffmpeg.org/download.html
+
+Deno (MIT)
+  https://github.com/denoland/deno

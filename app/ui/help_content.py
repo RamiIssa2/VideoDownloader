@@ -55,7 +55,8 @@ HELP = [
     ("Updating the app",
      "In About, Check for app updates looks at the newest release on the "
      "project's GitHub page. If there is a newer version, a button Download "
-     "and install appears (and a blue dot on About). Nothing is downloaded or "
+     "and install appears (and a blue dot on About), with the release notes "
+     "above it when the release has some. Nothing is downloaded or "
      "installed without your click. The downloaded installer is checked "
      "against the checksum published with the release; then Install and "
      "restart closes the app, installs and starts it again. It never installs "

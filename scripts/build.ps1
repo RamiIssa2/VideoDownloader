@@ -46,6 +46,22 @@ if ($WithTools) {
     Write-Host "No tools copied."
 }
 
+Step "4b/5 Licence files"
+Copy-Item .\LICENSE, .\THIRD-PARTY-NOTICES.txt $out -Force
+$lic = "$out\licenses"
+New-Item -ItemType Directory -Force $lic | Out-Null
+$copied = 0
+Get-ChildItem ".\.venv\Lib\site-packages" -Directory -Filter "*.dist-info" |
+    Where-Object { $_.Name -match '^(pyside6|shiboken6)' } | ForEach-Object {
+        $dest = Join-Path $lic ($_.Name -replace '-.*$', '')
+        New-Item -ItemType Directory -Force $dest | Out-Null
+        Get-ChildItem $_.FullName -Recurse -File |
+            Where-Object { $_.Name -match '^(LICENSE|COPYING|NOTICE)' } |
+            ForEach-Object { Copy-Item $_.FullName $dest -Force; $copied++ }
+    }
+if ($copied -eq 0) { Write-Host "WARNING: no PySide6 licence files were found to copy." -ForegroundColor Yellow }
+else { Write-Host "Copied $copied licence files." }
+
 Step "5/5 Checking the result"
 $ok = $true
 if (-not (Test-Path "$out\VideoDownloader.exe")) { Write-Host "MISSING: VideoDownloader.exe" -ForegroundColor Red; $ok = $false }

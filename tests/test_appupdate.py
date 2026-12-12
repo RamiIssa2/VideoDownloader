@@ -44,24 +44,26 @@ class Net:
         return Response(body, 200, {"Content-Length": str(len(body))})
 
 
-def release_json(tag="v0.9", assets=None):
+def release_json(tag="v0.9", assets=None, body=None):
     name = f"VideoDownloader-Setup-{tag.lstrip('v')}.exe"
     base = f"https://github.com/{REPO}/releases/download/{tag}/"
     assets = assets if assets is not None else [
         {"name": name, "browser_download_url": base + name, "size": len(SETUP)},
         {"name": name + ".sha256", "browser_download_url": base + name + ".sha256"},
     ]
-    return json.dumps({"tag_name": tag, "html_url": "https://example.test/r",
-                       "assets": assets}).encode()
+    data = {"tag_name": tag, "html_url": "https://example.test/r", "assets": assets}
+    if body is not None:
+        data["body"] = body
+    return json.dumps(data).encode()
 
 
-def net(tag="v0.9", assets=None, digest=None):
+def net(tag="v0.9", assets=None, digest=None, body=None):
     api = f"https://api.github.com/repos/{REPO}/releases/latest"
     ver = tag.lstrip("v")
     base = f"https://github.com/{REPO}/releases/download/{tag}/"
     digest = digest or hashlib.sha256(SETUP).hexdigest()
     return Net({
-        api: release_json(tag, assets),
+        api: release_json(tag, assets, body),
         base + f"VideoDownloader-Setup-{ver}.exe": SETUP,
         base + f"VideoDownloader-Setup-{ver}.exe.sha256":
             f"{digest}  VideoDownloader-Setup-{ver}.exe\r\n".encode(),
@@ -174,3 +176,10 @@ def test_settings_remember_the_known_app_update(tmp_path):
     assert Settings(tmp_path / "s.json").known_app_update == "0.9"
     s.reset()
     assert s.known_app_update == ""
+
+
+def test_release_notes_are_kept_as_plain_short_text():
+    assert fetch(net(body="- one\r\n- two\r\n")).notes == "- one\n- two"
+    assert fetch(net()).notes == ""
+    long = fetch(net(body="x" * 10000)).notes
+    assert len(long) < 3200 and "Shortened" in long

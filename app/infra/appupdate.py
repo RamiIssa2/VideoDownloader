@@ -28,6 +28,7 @@ from app.version import RELEASES_REPO
 log = logging.getLogger(__name__)
 
 SETUP_PREFIX = "VideoDownloader-Setup-"
+NOTES_LIMIT = 3000                 # characters of release notes that are kept
 # Windows process flags: DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
 _DETACHED = 0x00000008 | 0x00000200 | 0x08000000
 
@@ -43,6 +44,7 @@ class Release:
     sums_url: str
     size: int          # bytes, 0 if unknown
     page_url: str
+    notes: str = ""    # the release description, plain text, shortened
 
 
 def fetch_latest_release(connection: ConnectionMode, repo: str = RELEASES_REPO,
@@ -82,7 +84,20 @@ def fetch_latest_release(connection: ConnectionMode, repo: str = RELEASES_REPO,
         raise AppUpdateError(f"Version {version} has no installer yet.")
     if not (setup.startswith(safe) and sums.startswith(safe)):
         raise AppUpdateError("The update isn't on the official release page.")
-    return Release(version, setup, sums, sizes.get(name, 0), page)
+    return Release(version, setup, sums, sizes.get(name, 0), page,
+                   _short_notes(data.get("body")))
+
+
+def _short_notes(body: object) -> str:
+    """The release description as plain text, cut to a sensible length. It is
+    only ever shown as text: no links or formatting are followed."""
+    if not isinstance(body, str):
+        return ""
+    text = body.replace("\r\n", "\n").strip()
+    if len(text) > NOTES_LIMIT:
+        text = (text[:NOTES_LIMIT].rstrip()
+                + "…\n\n(Shortened. See the full notes on the release page.)")
+    return text
 
 
 def is_newer_than(release: Release, current: str) -> bool:
