@@ -249,12 +249,19 @@ class AboutPage(QWidget):
         if not silent:
             self.app_status.setText(self.tr("Checking…"))
             self.app_check_button.setEnabled(False)
+            self.app_bar.setRange(0, 0)          # moving bar: working
+            self.app_bar.show()
         log.info("Checking for a newer app version (%s)",
                  "automatic" if silent else "asked")
         self.app_worker.check(self._connection())
 
-    def _on_app_checked(self, release) -> None:
+    def _end_app_check(self) -> None:
         self.app_check_button.setEnabled(True)
+        self.app_bar.hide()
+        self.app_bar.setRange(0, 1000)
+
+    def _on_app_checked(self, release) -> None:
+        self._end_app_check()
         self._release = release
         log.info("Update check: newest app version is %s", release.version)
         if updates.is_newer(release.version, APP_VERSION):
@@ -278,7 +285,7 @@ class AboutPage(QWidget):
         self._refresh_app()
 
     def _on_app_check_failed(self, message: str) -> None:
-        self.app_check_button.setEnabled(True)
+        self._end_app_check()
         self._install_after_check = False
         if not self._app_silent:
             self.app_status.setText(message)
