@@ -91,6 +91,18 @@ class Settings:
         self._write("speed_limit", int(kb))
 
     @property
+    def parallel_downloads(self) -> int:
+        """How many downloads may run at the same time: 1 to 3 (default 1)."""
+        value = self._read().get("parallel_downloads")
+        if not isinstance(value, int) or isinstance(value, bool):
+            return 1
+        return min(3, max(1, value))
+
+    @parallel_downloads.setter
+    def parallel_downloads(self, count: int) -> None:
+        self._write("parallel_downloads", int(count))
+
+    @property
     def notify(self) -> bool:
         """Tell the person (a Windows notification) when the queue finished."""
         return self._read().get("notify") is True

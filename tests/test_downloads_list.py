@@ -129,9 +129,19 @@ class World:
         if later:
             self.now += 31
         self.site.script = list(script)
+        holder = []   # the download's id, known once it has started
+
+        def progress(value):
+            self.manager.on_progress(value, holder[0] if holder else None)
+
+        def status(message):
+            self.manager.on_status(message, holder[0] if holder else None)
+
         job = self.manager.add(
             self.ready(url, source=source), folder or self.folder, name, mode,
-            720, False, self.manager.on_progress, self.manager.on_status)
+            720, False, progress, status)
+        if hasattr(job, "record_id"):
+            holder.append(job.record_id)
         return job
 
     def run(self, job):
@@ -168,7 +178,7 @@ def test_the_database_holds_no_media_addresses(world):
 def test_progress_is_combined_and_survives_reopening(world):
     job = world.add("stop")
     manager = world.manager
-    assert manager.activity is Activity.STARTING
+    assert manager.running[manager.active_id].activity is Activity.STARTING
     record = world.run(job).record
     # 450 bytes of the 900-byte video, out of 1000 for video and audio.
     assert (record.downloaded, record.total, record.percent) == (450, 1000, 45.0)

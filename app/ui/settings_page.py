@@ -103,14 +103,23 @@ class SettingsPage(QWidget):
                 "Saved on this PC only. When off, finished downloads leave the "
                 "list when you close the app. Unfinished ones are always saved.")))
 
+        self.parallel = StepSlider([(n, str(n)) for n in (1, 2, 3)])
+        self.parallel.changed.connect(self._on_parallel)
+        body.addWidget(SettingRow(
+            self.tr("Downloads at the same time"), self.parallel, self.tr(
+                "More than one can speed things up on a fast connection. "
+                "Lowering it never stops a running download: it only keeps "
+                "new ones waiting.")))
+
         self.speed = StepSlider(
             [(kb, f"{kb} KB/s") for kb in range(300, 1000, 100)]
             + [(kb, f"{kb / 1000:g} MB/s") for kb in range(1000, 2001, 100)]
             + [(0, self.tr("No limit"))])
         self.speed.changed.connect(self._on_speed)
         body.addWidget(SettingRow(self.tr("Limit download speed"), self.speed, self.tr(
-            "Leaves room for other things on a slow connection. It applies to "
-            "the next download that starts.")))
+            "Leaves room for other things on a slow connection. The limit "
+            "applies to each download, so 2 downloads at 300 KB/s use "
+            "600 KB/s. It applies to the next download that starts.")))
 
         self.after_queue = self._choice(
             (("nothing", self.tr("Do nothing")), ("close", self.tr("Close the app")),
@@ -326,6 +335,10 @@ class SettingsPage(QWidget):
         self._settings.speed_limit = kb
         self._controller.manager.set_speed_limit(self._settings.speed_limit)
 
+    def _on_parallel(self, count: int) -> None:
+        self._settings.parallel_downloads = count
+        self._controller.start_next()      # a raised number starts more now
+
     def _on_after_queue(self) -> None:
         self._settings.after_queue = self.after_queue.currentData()
 
@@ -354,7 +367,7 @@ class SettingsPage(QWidget):
         s = self._settings
         widgets = (self.keep_history, self.audio_format, self.video_format,
                    self.page_size, self.details_wait, self.auto_retry, self.gap,
-                   self.direct, self.theme, self.text_size, self.speed,
+                   self.direct, self.theme, self.text_size, self.speed, self.parallel,
                    self.notify, self.detailed_logs, self.after_queue)
         for widget in widgets:
             widget.blockSignals(True)
@@ -368,6 +381,7 @@ class SettingsPage(QWidget):
         self.auto_retry.setChecked(s.auto_retry)
         self.gap.set_value(s.gap_seconds)
         self.speed.set_value(s.speed_limit)
+        self.parallel.set_value(s.parallel_downloads)
         self._select(self.after_queue, s.after_queue)
         self.notify.setChecked(s.notify)
         self.detailed_logs.setChecked(s.detailed_logs)

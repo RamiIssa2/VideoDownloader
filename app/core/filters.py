@@ -32,7 +32,7 @@ def status_group(record: DownloadRecord, manager: DownloadManager,
     """The row's status as one of the filter choices."""
     if not record.is_unfinished:
         return MISSING if missing else COMPLETE
-    if record.id == manager.active_id:
+    if manager.is_running(record.id):
         return DOWNLOADING
     if manager.is_waiting(record.id):
         return ON_HOLD if manager.hold_for(record) is not None else WAITING

@@ -1,24 +1,45 @@
 """Runs the Downloads list's work in the background and tells the window."""
 
+import threading
 from contextlib import contextmanager
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
-from app.core.manager import QUEUED, DownloadManager
-from app.ui.job_runner import JobRunner
+from app.core.manager import MAX_PARALLEL, QUEUED, DownloadManager
+
+
+class _Callbacks:
+    """Progress and status of one download, sent from its thread to the
+    controller with the download's id. The id is set once the manager has
+    started the job (before it runs)."""
+
+    def __init__(self, controller: "DownloadsController") -> None:
+        self.record_id: int | None = None
+        self._controller = controller
+
+    def progress(self, progress) -> None:
+        self._controller.progress_signal.emit(self.record_id, progress)
+
+    def status(self, message: str) -> None:
+        self._controller.status_signal.emit(self.record_id, message)
 
 
 class DownloadsController(QObject):
     changed = Signal()       # redraw the list
     message = Signal(str)    # something the list can't show by itself
+    # Emitted from the download threads; delivered on the UI thread.
+    progress_signal = Signal(object, object)
+    status_signal = Signal(object, str)
+    finished_signal = Signal(object, object)
 
     def __init__(self, manager: DownloadManager) -> None:
         super().__init__()
         self.manager = manager
-        self.runner = JobRunner(self)
-        self.runner.progress.connect(self._on_progress)
-        self.runner.status.connect(self._on_status)
-        self.runner.finished.connect(self._on_finished)
+        self._threads: dict[int, threading.Thread] = {}
+        self._outcomes: dict[int, object] = {}
+        self.progress_signal.connect(self._on_progress)
+        self.status_signal.connect(self._on_status)
+        self.finished_signal.connect(self._on_finished)
         self.timer = QTimer(self)  # drives the automatic-retry countdown
         self.timer.setInterval(1000)
         self.timer.timeout.connect(self.tick)
@@ -33,29 +54,44 @@ class DownloadsController(QObject):
         finally:
             self.manager.holds -= 1
 
-    def _run(self, job) -> bool:
-        """True if the download started or was queued."""
+    def _begin(self, call) -> bool:
+        """Call a manager method that takes (…, on_progress, on_status). True
+        if the download started or was queued."""
+        callbacks = _Callbacks(self)
+        job = call(callbacks.progress, callbacks.status)
         if job is None:
             return False
         if job is not QUEUED:
-            self.runner.start(job)
+            callbacks.record_id = job.record_id
+            self._launch(job)
         self.changed.emit()
         return True
 
-    def start_next(self) -> None:
-        """Start the next waiting download, if it may start now."""
-        self._run(self.manager.next_job(*self._callbacks()))
+    def _launch(self, job) -> None:
+        record_id = job.record_id
 
-    def _callbacks(self):
-        return self.runner.progress.emit, self.runner.status.emit
+        def work() -> None:
+            outcome = job()
+            self._outcomes[record_id] = outcome
+            self.finished_signal.emit(record_id, outcome)
+
+        thread = threading.Thread(target=work, daemon=True)
+        self._threads[record_id] = thread
+        thread.start()
+
+    def start_next(self) -> None:
+        """Start the waiting downloads that may start now (as many as there
+        are free places)."""
+        for _ in range(MAX_PARALLEL):
+            if not self._begin(self.manager.next_job):
+                break
 
     # ----- actions -----
 
     def add(self, session, folder, name, mode, max_quality, overwrite) -> bool:
         self.message.emit("")
-        return self._run(self.manager.add(
-            session, folder, name, mode, max_quality, overwrite,
-            *self._callbacks()))
+        return self._begin(lambda p, st: self.manager.add(
+            session, folder, name, mode, max_quality, overwrite, p, st))
 
     def add_playlist(self, items) -> None:
         """Queue the chosen videos of a playlist. Nothing is requested now; the
@@ -70,19 +106,19 @@ class DownloadsController(QObject):
 
     def resume(self, record_id: int) -> bool:
         self.message.emit("")
-        return self._run(self.manager.resume(record_id, *self._callbacks()))
+        return self._begin(lambda p, st: self.manager.resume(record_id, p, st))
 
     def start_now(self, record_id: int) -> bool:
         self.message.emit("")
-        return self._run(self.manager.start_now(record_id, *self._callbacks()))
+        return self._begin(lambda p, st: self.manager.start_now(record_id, p, st))
 
     def retry_now(self, record_id: int) -> bool:
-        return self._run(self.manager.retry_now(record_id, *self._callbacks()))
+        return self._begin(lambda p, st: self.manager.retry_now(record_id, p, st))
 
     def start_again(self, record_id: int, overwrite=False, name=None) -> bool:
         self.message.emit("")
-        started = self._run(self.manager.start_again(
-            record_id, *self._callbacks(), overwrite=overwrite, name=name))
+        started = self._begin(lambda p, st: self.manager.start_again(
+            record_id, p, st, overwrite=overwrite, name=name))
         if not started:
             self.message.emit(self.tr(
                 "It couldn't start again. If a program is using the partial "
@@ -122,25 +158,28 @@ class DownloadsController(QObject):
 
     def tick(self) -> None:
         manager = self.manager
-        job = manager.tick(*self._callbacks()) if manager.retry_id is not None else None
-        if not self._run(job):
+        started = (manager.retry_id is not None
+                   and self._begin(manager.tick))
+        if not started:
             self.start_next()
             if manager.retry_id is not None or manager.queue:
                 self.changed.emit()  # countdowns and the waiting gap
 
-    @Slot(object)
-    def _on_progress(self, progress) -> None:
-        self.manager.on_progress(progress)
+    @Slot(object, object)
+    def _on_progress(self, record_id, progress) -> None:
+        self.manager.on_progress(progress, record_id)
         self.changed.emit()
 
-    @Slot(str)
-    def _on_status(self, message: str) -> None:
-        self.manager.on_status(message)
+    @Slot(object, str)
+    def _on_status(self, record_id, message: str) -> None:
+        self.manager.on_status(message, record_id)
         self.changed.emit()
 
-    @Slot(object)
-    def _on_finished(self, outcome) -> None:
-        self._report(self.manager.finish(outcome))
+    @Slot(object, object)
+    def _on_finished(self, record_id, outcome) -> None:
+        self._threads.pop(record_id, None)
+        self._outcomes.pop(record_id, None)
+        self._report(self.manager.finish(outcome, record_id=record_id))
         self.start_next()
         self.changed.emit()
 
@@ -157,10 +196,14 @@ class DownloadsController(QObject):
     # ----- closing -----
 
     def is_downloading(self) -> bool:
-        return self.manager.active_id is not None
+        return bool(self.manager.running)
 
     def shutdown(self) -> None:
         """Stop before the app closes. Partial files are kept."""
         self.timer.stop()
         self.manager.request_stop_for_close()
-        self.manager.close(self.runner.wait(15))
+        outcomes = {}
+        for record_id, thread in list(self._threads.items()):
+            thread.join(15)
+            outcomes[record_id] = self._outcomes.get(record_id)
+        self.manager.close(outcomes)

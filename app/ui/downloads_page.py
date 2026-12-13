@@ -35,6 +35,7 @@ from app.ui.dialogs import ChoiceDialog, DetailsDialog
 from app.ui.downloads_controller import DownloadsController
 from app.ui.icons import icon
 from app.ui.theme import COLORS, notifier
+from app.core.formatting import format_size
 from app.ui.widgets.common import plain_label
 from app.ui.widgets.filter_bar import FilterBar
 from app.ui.widgets.floating import FloatingPanel
@@ -278,6 +279,11 @@ class DownloadsPage(QWidget):
         layout.addWidget(self.table, 1)
         self._stretch = QWidget()
         layout.addWidget(self._stretch, 1)
+        self.total_speed = plain_label("muted")
+        self.total_speed.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.total_speed.hide()
+        layout.addWidget(self.total_speed)
 
         controller.changed.connect(self.refresh)
         notifier.changed.connect(self._theme_changed)
@@ -328,6 +334,18 @@ class DownloadsPage(QWidget):
         self.apply_filter()
         self._show_queue_button()
         self._show_holds()
+        self._show_total_speed()
+
+    def _show_total_speed(self) -> None:
+        """"2 running · 1.8 MB/s in total": the sum of the speeds."""
+        manager = self._manager
+        speed = manager.total_speed
+        if len(manager.running) < 2 or not speed:
+            self.total_speed.hide()
+            return
+        self.total_speed.setText(self.tr("{} running · {}/s in total").format(
+            len(manager.running), format_size(int(speed))))
+        self.total_speed.show()
 
     def _rebuild(self, entries: list[Entry], order: list[tuple]) -> None:
         self._order, self._entries = order, entries
@@ -389,7 +407,7 @@ class DownloadsPage(QWidget):
 
     def _ask_cancel_group(self, group) -> None:
         records = self._group_records(group)
-        order = cancel_order(records, self._manager.active_id)
+        order = cancel_order(records, self._manager.running_ids)
         if not order or self._popup_open:
             return
         choice = self._choose(
@@ -401,7 +419,7 @@ class DownloadsPage(QWidget):
         if choice != "cancel":
             return
         # The state may have changed while the popup was open.
-        order = cancel_order(self._group_records(group), self._manager.active_id)
+        order = cancel_order(self._group_records(group), self._manager.running_ids)
         self._controller.cancel_many(order)
 
     def apply_filter(self) -> None:
@@ -567,7 +585,7 @@ class DownloadsPage(QWidget):
                 "It uses {}, not the {} connection you just chose. It keeps "
                 "{}. To change it, open its Details first.").format(
                     names[old], names[new_connection], names[old])
-        if (record.id == manager.active_id or manager.is_waiting(record.id)
+        if (manager.is_running(record.id) or manager.is_waiting(record.id)
                 or manager.retry_waiting(record.id)):
             choices = [("show", self.tr("Show in list"))]
         elif record.state is RecordState.ERROR:
@@ -653,7 +671,7 @@ class DownloadsPage(QWidget):
         self.check_files()
 
     def _ask_retry(self, record) -> None:
-        if not record.is_unfinished or record.id == self._manager.active_id:
+        if not record.is_unfinished or self._manager.is_running(record.id):
             return
         if self._manager.retry_waiting(record.id):
             self._ask_countdown(record)

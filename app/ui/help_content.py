@@ -77,6 +77,19 @@ HELP = [
      "program may remove files), the screen comes back as Repair the tools and "
      "downloads only what is needed. In About, Check the tools reads every file "
      "and compares it with what was installed."),
+    ("Several downloads at once",
+     "Settings has Downloads at the same time, from 1 to 3 (1 is the "
+     "default). With 2 or 3, that many downloads run together, each with its "
+     "own progress, speed and time left, and the Downloads page shows their "
+     "total speed at the bottom right. Raising the number starts more waiting "
+     "downloads at once. Lowering it never stops a running download: it only "
+     "keeps new ones waiting.\n\n"
+     "Pause queue pauses all running downloads. The speed limit applies to "
+     "each download, so with 3 downloads and a limit of 300 KB/s they use up "
+     "to 900 KB/s together. Downloads from the same website start without "
+     "waiting for each other; the wait setting only applies between a "
+     "finished download and the next start. More requests at once can look "
+     "more like a robot to a website, so keep 1 if you worry about that."),
     ("Speed, notifications and shutting down",
      "Settings can limit the download speed, so a slow connection stays usable "
      "for other things. It applies to the next download that starts.\n\n"

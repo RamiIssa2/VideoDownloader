@@ -13,7 +13,7 @@ from PySide6.QtCore import QPoint
 from PySide6.QtWidgets import (
     QFormLayout, QFrame, QLabel, QMessageBox, QScrollArea, QVBoxLayout, QWidget)
 
-from app.core.manager import Activity, DownloadManager
+from app.core.manager import Activity, DownloadManager, RunState
 from app.core.models import (
     DownloadMode,
     DownloadRecord,
@@ -128,10 +128,7 @@ class DemoPages:
             "youtube", "Example lecture", request("Example lecture"), id=2,
             downloaded=31_000_000, total=82_000_000, created=now - 100)
         manager.records = [running, waiting, paused, failed, done]   # newest first
-        manager.active_id = 2
-        manager.activity = Activity.DOWNLOADING
-        manager.speed = 1_400_000.0
-        manager.eta = 36
+        manager.running[2] = RunState(Activity.DOWNLOADING, 1_400_000.0, 36)
         manager.queue = [3]
 
     def _fill_new_download(self) -> None:

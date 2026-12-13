@@ -23,12 +23,12 @@ class QueueWatcher:
     def update(self, manager) -> QueueResult | None:
         """Call after every change. Returns the result once, when the queue
         has just finished (and something ran); otherwise None."""
-        working = (manager.active_id is not None or bool(manager.queue)
+        running = list(manager.running_ids)
+        working = (bool(running) or bool(manager.queue)
                    or manager.retry_id is not None)
         if working:
             self._working = True
-            if manager.active_id is not None:
-                self._ids.add(manager.active_id)
+            self._ids.update(running)
             self._ids.update(manager.queue)
             return None
         if not self._working:

@@ -9,7 +9,7 @@ def rec(i, state):
 
 
 def world(records, active=None, queue=(), retry=None):
-    return SimpleNamespace(records=records, active_id=active, queue=list(queue),
+    return SimpleNamespace(records=records, running_ids=[] if active is None else [active], queue=list(queue),
                            retry_id=retry)
 
 

@@ -105,18 +105,19 @@ def build_row(
     ip_note = (" (Direct: may expose your own IP address)"
                if record.request.connection is ConnectionMode.DIRECT else "")
 
-    if record.id == manager.active_id:
-        activity = manager.activity
+    run = manager.running.get(record.id)
+    if run is not None:
+        activity = run.activity
         stopping = activity in (Activity.PAUSING, Activity.CANCELLING)
         status, bar = "", Bar.ACTIVE
         speed = time_left = DASH
         if activity is Activity.DOWNLOADING:
             if percent is None:
                 status, bar = "Downloading", Bar.BUSY
-            if manager.speed:
-                speed = f"{format_size(int(manager.speed))}/s"
-            if manager.eta is not None:
-                time_left = format_duration(manager.eta)
+            if run.speed:
+                speed = f"{format_size(int(run.speed))}/s"
+            if run.eta is not None:
+                time_left = format_duration(run.eta)
         elif activity is Activity.PAUSING:
             status, bar = "Pausing", Bar.PAUSED
         else:
@@ -128,9 +129,9 @@ def build_row(
                    second_hint="", status=status, bar=bar, speed=speed,
                    time=time_left, **common)
 
-    # Not running. If another one is, a resumed download waits for its turn.
-    if manager.active_id is not None:
-        ip_note += " (waits for the running download)"
+    # Not running. If every slot is taken, it waits for its turn.
+    if manager.running and not manager.has_slot():
+        ip_note += " (waits for a free place)"
     if manager.is_waiting(record.id):
         hold = manager.hold_for(record)
         left = manager.gap_left(record)

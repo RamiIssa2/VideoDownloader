@@ -41,3 +41,17 @@ def test_new_settings_defaults(tmp_path):
     s.reset()
     assert (s.speed_limit, s.notify, s.detailed_logs, s.after_queue) == (
         0, False, False, "nothing")
+
+
+def test_parallel_downloads_setting(tmp_path):
+    s = Settings(tmp_path / "s.json")
+    assert s.parallel_downloads == 1
+    s.parallel_downloads = 3
+    assert s.parallel_downloads == 3
+    s.parallel_downloads = 9
+    assert s.parallel_downloads == 3
+    s.parallel_downloads = 0
+    assert s.parallel_downloads == 1
+    s.parallel_downloads = 2
+    s.reset()
+    assert s.parallel_downloads == 1

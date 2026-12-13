@@ -2,10 +2,14 @@
 
 As with DownloadSession: methods that start work return a job to run in a
 background thread. Pass its progress and messages to on_progress/on_status, and
-its Outcome to finish(), all on the main thread. One download runs at a time; the
-others wait in the queue. Methods that may only queue the download return QUEUED
-instead of a job. Call next_job() now and then (the UI does it every second):
-it returns the job of the next waiting download when it may start.
+its Outcome to finish(), all on the main thread. Up to `parallel_downloads` (a
+setting, 1 by default) run at the same time; the others wait in the queue.
+Methods that may only queue the download return QUEUED instead of a job. Call
+next_job() now and then (the UI does it every second): it returns the job of
+the next waiting download when it may start.
+
+A job returned by the manager carries `record_id`, so the UI can tell which
+download its progress and its Outcome belong to.
 """
 
 import logging
@@ -61,6 +65,29 @@ class Activity(Enum):
     SAVING = "saving"          # combining or converting after the download
     PAUSING = "pausing"
     CANCELLING = "cancelling"
+
+
+@dataclass
+class RunState:
+    """What one running download is doing."""
+
+    activity: Activity = Activity.STARTING
+    speed: float | None = None
+    eta: int | None = None
+
+
+class TaggedJob:
+    """A job that knows which download it belongs to. Calling it runs the job."""
+
+    def __init__(self, job: Job, record_id: int) -> None:
+        self._job = job
+        self.record_id = record_id
+
+    def __call__(self) -> Outcome:
+        return self._job()
+
+
+MAX_PARALLEL = 3
 
 
 @dataclass(frozen=True)
@@ -122,10 +149,7 @@ class DownloadManager:
         self._saved_at = 0.0
         self._temporary_id = 0
         self.records: list[DownloadRecord] = []          # newest first
-        self.active_id: int | None = None
-        self.activity: Activity | None = None
-        self.speed: float | None = None
-        self.eta: int | None = None
+        self.running: dict[int, RunState] = {}           # in the order they started
         self.retry = AutoRetry()
         self.retry_id: int | None = None
         self.holds = 0  # open questions: nothing starts behind them
@@ -133,7 +157,7 @@ class DownloadManager:
         self.queue_paused = False
         self._priority: set[int] = set()  # resumed by the user while busy
         self._no_gap: set[int] = set()    # renamed: no need to wait
-        self._pausing_for_queue: int | None = None
+        self._pausing_for_queue: set[int] = set()
         self._last_end: dict[str, float] = {}
         self._failed_at: dict[int, float] = {}
         self._unknown_failures: dict[str, list[int]] = {}
@@ -229,6 +253,46 @@ class DownloadManager:
     def is_waiting(self, record_id: int) -> bool:
         return record_id in self.queue
 
+    # ----- what is running -----
+
+    @property
+    def max_parallel(self) -> int:
+        """How many downloads may run at the same time (the setting, 1 to 3)."""
+        value = getattr(self._settings, "parallel_downloads", 1)
+        return min(MAX_PARALLEL, max(1, value if isinstance(value, int) else 1))
+
+    def has_slot(self) -> bool:
+        return len(self.running) < self.max_parallel
+
+    @property
+    def active_id(self) -> int | None:
+        """The oldest running download (the only one when one runs at a time)."""
+        return next(iter(self.running), None)
+
+    @property
+    def running_ids(self) -> list[int]:
+        return list(self.running)
+
+    def is_running(self, record_id: int) -> bool:
+        return record_id in self.running
+
+    @property
+    def total_speed(self) -> float | None:
+        """Bytes per second of everything that is downloading now, or None."""
+        speeds = [r.speed for r in self.running.values() if r.speed]
+        return sum(speeds) if speeds else None
+
+    def _which(self, record_id: int | None) -> int | None:
+        """The running download an event belongs to. Without an id, the only
+        running one (a UI that runs several always says which)."""
+        if record_id is not None:
+            return record_id if record_id in self.running else None
+        if len(self.running) == 1:
+            return next(iter(self.running))
+        if self.running:
+            raise ValueError("Several downloads run: say which one.")
+        return None
+
     def gap_left(self, record: DownloadRecord) -> int:
         """Seconds before this download's website may be asked again."""
         if record.id in self._no_gap:
@@ -256,7 +320,7 @@ class DownloadManager:
         found: dict[str, Hold] = {}
         for record in reversed(self.records):  # oldest first
             if (not record.is_unfinished or record.state is not RecordState.ERROR
-                    or record.id == self.active_id
+                    or record.id in self.running
                     or record.error_kind is None):
                 continue
             kind = ErrorKind[record.error_kind]
@@ -272,7 +336,7 @@ class DownloadManager:
         for scope, ids in self._unknown_failures.items():
             failed = [self.get(i) for i in ids]
             failed = [r for r in failed if r is not None
-                      and r.state is RecordState.ERROR and r.id != self.active_id]
+                      and r.state is RecordState.ERROR and r.id not in self.running]
             if len(failed) >= 2 and scope not in found:
                 last = failed[-1]
                 found[scope] = Hold(scope, website(last.request.url)[1],
@@ -292,7 +356,7 @@ class DownloadManager:
 
     def next_job(self, on_progress, on_status) -> Job | None:
         """The next waiting download, if it may start now."""
-        if self.holds or self.active_id is not None or self.queue_paused:
+        if self.holds or not self.has_slot() or self.queue_paused:
             return None
         holds = {h.scope: h for h in self.active_holds()}
         if WHOLE_QUEUE in holds:
@@ -315,9 +379,10 @@ class DownloadManager:
         """Pause the running download and start nothing else. The paused
         download goes back to the front of the queue."""
         self.queue_paused = True
-        if self.active_id is not None and self.activity is not Activity.CANCELLING:
-            self._pausing_for_queue = self.active_id
-            self.pause(self.active_id)
+        for record_id in list(self.running):
+            if self.running[record_id].activity is not Activity.CANCELLING:
+                self._pausing_for_queue.add(record_id)
+                self.pause(record_id)
 
     def resume_queue(self) -> None:
         self.queue_paused = False
@@ -325,7 +390,7 @@ class DownloadManager:
     @property
     def queue_active(self) -> bool:
         """Is there anything for the Pause queue / Resume queue button to do?"""
-        return bool(self.queue) or self.active_id is not None
+        return bool(self.queue) or bool(self.running)
 
     # ----- before adding -----
 
@@ -487,7 +552,7 @@ class DownloadManager:
         record = DownloadRecord(session.source_id, session.info.title, None,
                                 created=self._clock())
         session.attach_store(_SessionStore(self, record))
-        free = (self.active_id is None and not self.queue
+        free = (self.has_slot() and not self.queue
                 and not self.queue_paused and not self.holds)
         if free:
             probe = DownloadRecord(record.source_id, record.title,
@@ -508,13 +573,11 @@ class DownloadManager:
         self.retry.reset()
         self.retry_id = None
         self._started(record)
-        return job
+        return TaggedJob(job, record.id)
 
     def _started(self, record: DownloadRecord) -> None:
         self._unqueue(record.id)
-        self.active_id = record.id
-        self.activity = Activity.STARTING
-        self.speed = self.eta = None
+        self.running[record.id] = RunState()
         record.state = RecordState.UNFINISHED
         record.error_kind, record.error_detail = None, ""
         self._save(record)
@@ -522,7 +585,7 @@ class DownloadManager:
     def can_resume(self, record_id: int) -> bool:
         record = self.get(record_id)
         session = self._sessions.get(record_id)
-        return (record_id != self.active_id and record is not None
+        return (record_id not in self.running and record is not None
                 and session is not None and session.state is State.PAUSED
                 and record.error_kind not in NOT_RESUMABLE)
 
@@ -533,7 +596,7 @@ class DownloadManager:
         if not self.can_resume(record_id) or record_id in self.queue:
             return None
         self.stop_retry()
-        if self.active_id is not None:
+        if not self.has_slot():
             self._enqueue(self.get(record_id), priority=True)
             self._mark_waiting(self.get(record_id))
             return QUEUED
@@ -547,14 +610,14 @@ class DownloadManager:
     def _resume(self, record_id: int, on_progress, on_status) -> Job:
         job = self._sessions[record_id].begin_resume(on_progress, on_status)
         self._started(self.get(record_id))
-        return job
+        return TaggedJob(job, record_id)
 
     def can_start_now(self, record_id: int) -> bool:
         """Is this download only waiting out the website's gap? Then it may
         start before the gap is over (the person asked for it)."""
         record = self.get(record_id)
         return (record is not None and record_id in self.queue
-                and self.active_id is None and not self.queue_paused
+                and self.has_slot() and not self.queue_paused
                 and self.hold_for(record) is None and self.gap_left(record) > 0)
 
     def start_now(self, record_id: int, on_progress, on_status) -> Job | None:
@@ -568,8 +631,9 @@ class DownloadManager:
         if record_id in self.queue:  # takes it out of the queue: Paused
             self._unqueue(record_id)
             return
-        if record_id == self.active_id and self.activity is not Activity.CANCELLING:
-            self.activity = Activity.PAUSING
+        run = self.running.get(record_id)
+        if run is not None and run.activity is not Activity.CANCELLING:
+            run.activity = Activity.PAUSING
             self._sessions[record_id].request_stop()
 
     def cancel(self, record_id: int) -> Finished | None:
@@ -581,8 +645,8 @@ class DownloadManager:
         if record is None or not record.is_unfinished:
             return None
         session = self._sessions[record_id]
-        if record_id == self.active_id:
-            self.activity = Activity.CANCELLING
+        if record_id in self.running:
+            self.running[record_id].activity = Activity.CANCELLING
             session.cancel()
             return None
         if record_id == self.retry_id:
@@ -603,11 +667,11 @@ class DownloadManager:
         another download is running, this one is next in line (QUEUED)."""
         record = self.get(record_id)
         if (record is None or not record.is_unfinished
-                or record_id == self.active_id):
+                or record_id in self.running):
             return None
         self.stop_retry()
         session = self._sessions[record_id]
-        if self.active_id is not None:
+        if not self.has_slot():
             if not session.prepare_again(overwrite, name):
                 return None
             record.downloaded = record.total = None
@@ -623,11 +687,11 @@ class DownloadManager:
         record.downloaded = record.total = None
         record.total_is_estimate = False
         self._started(record)
-        return job
+        return TaggedJob(job, record_id)
 
     def can_change_connection(self, record_id: int) -> bool:
         session = self._sessions.get(record_id)
-        return (record_id != self.active_id and session is not None
+        return (record_id not in self.running and session is not None
                 and session.state is State.PAUSED)
 
     def set_connection(self, record_id: int, connection: ConnectionMode) -> bool:
@@ -641,13 +705,15 @@ class DownloadManager:
 
     # ----- while a download runs -----
 
-    def on_progress(self, progress: Progress) -> None:
-        record = self.get(self.active_id)
-        if record is None or self.activity in (Activity.PAUSING,
-                                               Activity.CANCELLING):
+    def on_progress(self, progress: Progress, record_id: int | None = None) -> None:
+        record_id = self._which(record_id)
+        record = self.get(record_id) if record_id is not None else None
+        if record is None or self.running[record_id].activity in (
+                Activity.PAUSING, Activity.CANCELLING):
             return
-        self.activity = Activity.DOWNLOADING
-        self.speed, self.eta = progress.speed, progress.eta_seconds
+        run = self.running[record_id]
+        run.activity = Activity.DOWNLOADING
+        run.speed, run.eta = progress.speed, progress.eta_seconds
         if progress.downloaded_bytes is not None:
             record.downloaded = progress.downloaded_bytes
             record.total = progress.total_bytes
@@ -656,29 +722,32 @@ class DownloadManager:
             self._saved_at = self._clock()
             self._save(record)
 
-    def on_status(self, message: str) -> None:
-        if self.active_id is None or self.activity in (Activity.PAUSING,
-                                                       Activity.CANCELLING):
+    def on_status(self, message: str, record_id: int | None = None) -> None:
+        record_id = self._which(record_id)
+        if record_id is None or self.running[record_id].activity in (
+                Activity.PAUSING, Activity.CANCELLING):
             return
+        run = self.running[record_id]
         if message.startswith(("Combining", "Saving")):
-            self.activity = Activity.SAVING
-            self.speed = self.eta = None
+            run.activity = Activity.SAVING
+            run.speed = run.eta = None
         elif not message.startswith("Downloading"):
-            self.activity = Activity.STARTING
-            self.speed = self.eta = None
+            run.activity = Activity.STARTING
+            run.speed = run.eta = None
 
-    def finish(self, outcome: Outcome, allow_retry: bool = True) -> Finished | None:
-        record = self.get(self.active_id)
+    def finish(self, outcome: Outcome, allow_retry: bool = True,
+               record_id: int | None = None) -> Finished | None:
+        record_id = self._which(record_id)
+        record = self.get(record_id) if record_id is not None else None
         if record is None:
             return None
         session = self._sessions[record.id]
         report = session.finish(outcome)
-        self.active_id = self.activity = None
-        self.speed = self.eta = None
+        self.running.pop(record.id, None)
         site = self._site(record)
         self._last_end[site] = self._clock()
-        pausing_for_queue = self._pausing_for_queue == record.id
-        self._pausing_for_queue = None
+        pausing_for_queue = record.id in self._pausing_for_queue
+        self._pausing_for_queue.discard(record.id)
 
         if outcome.kind is OutcomeKind.COMPLETED:
             self.stop_retry()
@@ -768,7 +837,7 @@ class DownloadManager:
     def tick(self, on_progress, on_status) -> Job | None:
         """Call once a second. Returns a job when it's time to retry."""
         if (self.holds or self.retry_id is None or not self.retry.waiting
-                or self.active_id is not None):
+                or not self.has_slot()):
             return None
         if not self._settings.auto_retry:  # turned off during the countdown
             self.stop_retry()
@@ -779,7 +848,7 @@ class DownloadManager:
 
     def retry_now(self, record_id: int, on_progress, on_status) -> Job | None:
         if (not self.retry_waiting(record_id) or not self.can_resume(record_id)
-                or self.active_id is not None):
+                or not self.has_slot()):
             return None
         self.retry.stop()  # this retry still counts
         return self._resume(record_id, on_progress, on_status)
@@ -841,15 +910,20 @@ class DownloadManager:
     # ----- closing -----
 
     def request_stop_for_close(self) -> None:
-        if self.active_id is not None:
-            self._sessions[self.active_id].request_stop()
+        for record_id in self.running:
+            self._sessions[record_id].request_stop()
 
-    def close(self, outcome: Outcome | None = None) -> None:
-        """Call when the app closes, with the stopped job's outcome if it ended."""
+    def close(self, outcomes: "Outcome | dict[int, Outcome | None] | None" = None) -> None:
+        """Call when the app closes, with the outcomes of the stopped jobs that
+        ended ({record id: Outcome}; a single Outcome when one download ran)."""
         self.retry.stop()
-        if self.active_id is None:
+        if not self.running:
             return
-        if outcome is not None:
-            self.finish(outcome, allow_retry=False)
-        else:  # it didn't stop in time: it will be shown as paused
-            self._save(self.get(self.active_id))
+        if not isinstance(outcomes, dict):
+            outcomes = {next(iter(self.running)): outcomes}
+        for record_id in list(self.running):
+            outcome = outcomes.get(record_id)
+            if outcome is not None:
+                self.finish(outcome, allow_retry=False, record_id=record_id)
+            else:  # it didn't stop in time: it will be shown as paused
+                self._save(self.get(record_id))

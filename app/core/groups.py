@@ -85,8 +85,13 @@ def summarize(records: list[DownloadRecord]) -> Summary:
     return Summary(text, done / total if total else 0, total - finished)
 
 
-def cancel_order(records: list[DownloadRecord], active_id: int | None) -> list[int]:
-    """The unfinished videos, the running one last: the others are removed
-    at once, so nothing new starts while the running one stops."""
+def cancel_order(records: list[DownloadRecord], running) -> list[int]:
+    """The unfinished videos, the running ones last: the others are removed
+    at once, so nothing new starts while the running ones stop. `running` is
+    an id, None, or several ids."""
+    if running is None:
+        running = ()
+    elif isinstance(running, int):
+        running = (running,)
     ids = [r.id for r in records if r.is_unfinished]
-    return [i for i in ids if i != active_id] + [i for i in ids if i == active_id]
+    return [i for i in ids if i not in running] + [i for i in ids if i in running]
