@@ -415,12 +415,12 @@ def test_settings_can_be_reset(tmp_path):
     path = tmp_path / "s.json"
     settings = Settings(path)
     settings.audio_format = "opus"
-    settings.gap_seconds = 90
+    settings.gap_seconds = 45
     settings.keep_history = False
     settings.youtube_remember_direct = True
     settings.reset()
     assert _json.loads(path.read_text()) == {}
     again = Settings(path)
     assert again.audio_format == "mp3" and again.keep_history is True
-    assert again.youtube_remember_direct is False and again.gap_seconds != 90
+    assert again.youtube_remember_direct is False and again.gap_seconds != 45
     Settings(tmp_path / "new" / "s.json").reset()      # also with no file yet

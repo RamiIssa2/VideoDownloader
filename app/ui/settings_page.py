@@ -206,7 +206,8 @@ class SettingsPage(QWidget):
             self.direct, extras=(self.direct_warning,)))
 
         self.gap = StepSlider(
-            [(n, self.tr("{} s").format(n)) for n in range(10, 121, 10)])
+            [(n, self.tr("Off") if n == 0 else self.tr("{} s").format(n))
+             for n in range(0, 56, 5)])
         self.gap.changed.connect(self._on_gap)
         self.gap_warning = ShortWarning(
             self.tr("Short waits make a temporary block more likely."),
@@ -476,7 +477,7 @@ class SettingsPage(QWidget):
         self._update_gap_warning()
 
     def _update_gap_warning(self) -> None:
-        self._show_warning(self.gap_warning, self.gap.value() < 30)
+        self._show_warning(self.gap_warning, self.gap.value() < 10)
 
     def _on_details_wait(self, enabled: bool) -> None:
         self._settings.details_wait = enabled

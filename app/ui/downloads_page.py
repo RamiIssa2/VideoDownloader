@@ -340,7 +340,7 @@ class DownloadsPage(QWidget):
         """"2 running · 1.8 MB/s in total": the sum of the speeds."""
         manager = self._manager
         speed = manager.total_speed
-        if len(manager.running) < 2 or not speed:
+        if not manager.running or not speed:
             self.total_speed.hide()
             return
         self.total_speed.setText(self.tr("{} running · {}/s in total").format(

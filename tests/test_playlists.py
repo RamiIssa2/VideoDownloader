@@ -163,12 +163,14 @@ def test_what_the_list_knows_about_a_video(world):
 
 def test_the_wait_between_downloads_is_a_setting(world, tmp_path):
     settings = Settings(tmp_path / "s.json")
-    assert settings.gap_seconds == 30 and settings.playlist_page_size == 15
-    settings.gap_seconds = 5          # below the lowest sensible value
+    assert settings.gap_seconds == 10 and settings.playlist_page_size == 15
+    settings.gap_seconds = -5         # below Off
     settings.playlist_page_size = 500
-    assert settings.gap_seconds == 10 and settings.playlist_page_size == 50
-    settings.gap_seconds = 60
-    assert Settings(tmp_path / "s.json").gap_seconds == 60
+    assert settings.gap_seconds == 0 and settings.playlist_page_size == 50
+    settings.gap_seconds = 120        # above the longest wait
+    assert settings.gap_seconds == 55
+    settings.gap_seconds = 25
+    assert Settings(tmp_path / "s.json").gap_seconds == 25
     world.settings.gap_seconds = 12
     world.manager.add_playlist(items(world.folder / "L", 2))
     go(world, world.manager.next_job(nothing, nothing), "ok")

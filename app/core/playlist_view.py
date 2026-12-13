@@ -403,7 +403,7 @@ def resolve_clashes(items: list[PlaylistItem], choice: str) -> list[PlaylistItem
 
 def minutes_text(count: int, gap_seconds: int) -> str | None:
     """"About 18 minutes ..." for a long selection; None for a short one."""
-    if count <= BIG_LIST:
+    if count <= BIG_LIST or gap_seconds <= 0:
         return None
     minutes = math.ceil(count * gap_seconds / 60)
     return (f"About {minutes} minutes of waiting in total, because of the "

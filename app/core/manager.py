@@ -46,7 +46,7 @@ SAVE_PROGRESS_SECONDS = 5  # so progress survives a crash, without constant writ
 NOT_RESUMABLE = (ErrorKind.FILE_EXISTS.name, ErrorKind.PLAYLIST.name)
 
 QUEUED = object()   # returned when a download was put in the queue, not started
-GAP_SECONDS = 30    # between downloads from the same website
+GAP_SECONDS = 10    # between downloads from the same website
 CAUTIOUS_WAIT_SECONDS = 3600
 # Errors that hold the whole queue, and errors that hold one website's items.
 _QUEUE_ERRORS = frozenset(kind.name for kind in (
@@ -386,6 +386,8 @@ class DownloadManager:
 
     def resume_queue(self) -> None:
         self.queue_paused = False
+        log.info("Queue resumed: %d waiting, %d running, %d places",
+                 len(self.queue), len(self.running), self.max_parallel)
 
     @property
     def queue_active(self) -> bool:

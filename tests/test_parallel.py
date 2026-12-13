@@ -105,3 +105,20 @@ def test_close_accepts_the_outcomes_of_several_downloads(world):
     b = world.add("stop", name="two", url=OTHER)
     world.manager.request_stop_for_close()
     world.manager.close({a.record_id: a(), b.record_id: None})
+
+
+def test_pause_queue_then_resume_starts_both_again(world):
+    world.settings.parallel_downloads = 2
+    a = world.add("stop", name="one", url=URL)
+    b = world.add("stop", name="two", url=URL)
+    world.manager.pause_queue()
+    world.site.script = ["stop"]
+    run(world, a)
+    world.site.script = ["stop"]
+    run(world, b)
+    assert sorted(world.manager.queue) == sorted([a.record_id, b.record_id])
+    world.now += 40
+    world.manager.resume_queue()
+    first = next_job(world)
+    second = next_job(world)
+    assert first is not None and second is not None

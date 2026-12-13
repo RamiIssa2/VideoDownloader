@@ -318,8 +318,9 @@ class Settings:
 
     @property
     def gap_seconds(self) -> int:
-        """Wait between downloads from the same website (10-120, default 30)."""
-        return self._number("gap_seconds", 30, 10, 120)
+        """Wait between downloads from the same website (0 = off, up to 55 s,
+        default 10)."""
+        return self._number("gap_seconds", 10, 0, 55)
 
     @gap_seconds.setter
     def gap_seconds(self, seconds: int) -> None:
