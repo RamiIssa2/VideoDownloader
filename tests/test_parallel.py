@@ -122,3 +122,22 @@ def test_pause_queue_then_resume_starts_both_again(world):
     first = next_job(world)
     second = next_job(world)
     assert first is not None and second is not None
+
+
+def test_queue_paused_rows_say_paused_and_can_start_one_by_one(world):
+    from app.core.table_view import Action, build_row
+    world.settings.parallel_downloads = 2
+    a = world.add("stop", name="one", url=URL)
+    b = world.add("stop", name="two", url=URL)
+    world.manager.pause_queue()
+    world.site.script = ["stop"]
+    run(world, a)
+    world.site.script = ["stop"]
+    run(world, b)
+    row = build_row(world.manager.get(a.record_id), world.manager, False)
+    assert row.status == "Paused" and row.second is Action.RESUME
+    job = world.manager.resume(b.record_id, nothing, nothing)
+    assert callable(job) and world.manager.running_ids == [b.record_id]
+    assert a.record_id in world.manager.queue
+    world.manager.resume_queue()      # no wait: the other one starts at once
+    assert next_job(world) is not None

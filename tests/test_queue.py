@@ -124,10 +124,9 @@ def test_pause_queue_pauses_the_running_one_and_starts_nothing(world):
     assert names(world) == ["one", "two"] and manager.queue_paused
     assert next_job(world) is None
     manager.resume_queue()
-    # "one" just stopped, so its website still rests; the other one goes first.
-    assert go(world, next_job(world), "ok").record.request.name == "two"
-    world.now += GAP_SECONDS
+    # Paused by the person: no wait afterwards, the paused one is first.
     assert go(world, next_job(world), "ok").record.request.name == "one"
+    assert go(world, next_job(world), "ok").record.request.name == "two"
 
 
 def test_resume_on_a_row_runs_only_that_one_while_the_queue_is_paused(world):
@@ -348,5 +347,5 @@ def test_start_now_is_not_offered_while_the_queue_is_held(world):
     world.add("ok", name="same", url=URL, later=False)
     record = world.manager.get(world.manager.queue[0])
     world.manager.pause_queue()
-    assert row(world, record).second is Action.PAUSE
+    assert row(world, record).second is Action.RESUME and row(world, record).status == "Paused"
     assert not world.manager.can_start_now(record.id)

@@ -142,6 +142,12 @@ def build_row(
         else:
             status = "Waiting"
         paused_bar = Bar.PAUSED if record.downloaded is not None else Bar.NONE
+        if manager.queue_paused and hold is None:
+            # "Pause queue": everything waiting is paused; each can be resumed.
+            return Row(second=Action.RESUME, second_enabled=True,
+                       second_hint=ip_note, status="Paused",
+                       bar=Bar.PAUSED if record.downloaded is not None else Bar.NONE,
+                       **common)
         if manager.can_start_now(record.id):
             return Row(second=Action.START, second_enabled=True,
                        second_hint=" (skips the rest of the wait)",

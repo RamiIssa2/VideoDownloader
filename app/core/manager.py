@@ -595,9 +595,12 @@ class DownloadManager:
         """The user asked to continue (also "Retry" after an error). If another
         download is running, this one is next in line (QUEUED). With the queue
         paused, only this one runs."""
-        if not self.can_resume(record_id) or record_id in self.queue:
+        in_queue = record_id in self.queue
+        if not self.can_resume(record_id) or (in_queue and not self.queue_paused):
             return None
         self.stop_retry()
+        if in_queue and self.has_slot():
+            self._unqueue(record_id)       # started by hand while the queue is paused
         if not self.has_slot():
             self._enqueue(self.get(record_id), priority=True)
             self._mark_waiting(self.get(record_id))
@@ -770,6 +773,7 @@ class DownloadManager:
             self.stop_retry()
             self._save(record)
             if pausing_for_queue:  # "Pause queue": first in line afterwards
+                self._no_gap.add(record.id)   # the person decides when to resume
                 self._enqueue(record, front=True)
         else:
             self._fail(record, outcome.error.kind, outcome.error.detail)
