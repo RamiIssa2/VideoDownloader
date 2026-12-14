@@ -23,3 +23,6 @@ cookies*.txt
 
 # Test downloads
 /downloads/
+
+# Working notes (not part of the project)
+/PROJECT_NOTES.md
