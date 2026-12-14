@@ -6,7 +6,7 @@ import threading
 from PySide6.QtCore import QObject, Signal
 
 from app.core.models import ConnectionMode
-from app.infra import toolsetup
+from app.infra import toolsetup, toolupdate
 
 
 class ToolsWorker(QObject):
@@ -19,7 +19,9 @@ class ToolsWorker(QObject):
         self._stop = threading.Event()
         self.busy = False
 
-    def start(self, components, connection: ConnectionMode) -> None:
+    def start(self, components, connection: ConnectionMode,
+              update: bool = False) -> None:
+        """update=True: Update tools (the old ffmpeg/deno are saved first)."""
         if self.busy:
             return
         self.busy = True
@@ -28,7 +30,8 @@ class ToolsWorker(QObject):
 
         def work() -> None:
             try:
-                result = toolsetup.get_tools(
+                run = toolupdate.update_tools if update else toolsetup.get_tools
+                result = run(
                     components, self._tools, connection,
                     lambda c, d, t: self.progress.emit(c, d, t), stop)
             except Exception:                       # never leave the screen hanging

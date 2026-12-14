@@ -50,7 +50,7 @@ HELP = [
      "needs updates to keep up. Open About and click Check for updates. If a "
      "newer version exists, an Update button appears.\n\n"
      "The old version is kept as a backup, and Restore version puts it back. "
-     "An automatic check can be turned on in About; it is off at first. "
+     "An automatic check can be turned on in Settings, in the Updates section; it is off at first. "
      "Updates can't run while a download is running."),
     ("Updating the app",
      "In About, Check for app updates looks at the newest release on the "
@@ -61,8 +61,10 @@ HELP = [
      "against the checksum published with the release; then Install and "
      "restart closes the app, installs and starts it again. It never installs "
      "while a download is running. Your settings and history stay.\n\n"
-     "With the automatic check switched on, this check happens together with "
-     "the yt-dlp check, and uses the same connection choice.\n\n"
+     "With the automatic check switched on (Settings, Updates), this check "
+     "happens together with the yt-dlp check. The connection choice for "
+     "updates is at the bottom right of About; Direct shows your own IP "
+     "address to GitHub, and its warning has a See more link.\n\n"
      "The installer is not digitally signed (that costs money), so Windows "
      "may show an unknown publisher notice if you run it by hand."),
     ("The tools (yt-dlp, ffmpeg, deno)",
@@ -76,7 +78,23 @@ HELP = [
      "their size, which is instant. If one is missing or cut off (an antivirus "
      "program may remove files), the screen comes back as Repair the tools and "
      "downloads only what is needed. In About, Check the tools reads every file "
-     "and compares it with what was installed."),
+     "and compares it with what was installed, then looks up the newest ffmpeg "
+     "and deno (two small requests to GitHub; yt-dlp has its own update "
+     "buttons).\n\n"
+     "If a newer version exists, or one is too old for this app, an Update "
+     "tools button appears. It downloads only those tools, checks them, and "
+     "saves the versions you had in the tools\\backup folder first. Restore "
+     "tools puts them back. Updating is only possible while no download runs. "
+     "About shows every version as x.y.z (yt-dlp keeps its date version)."),
+    ("Start with Windows and the tray",
+     "Settings has Start Video Downloader when I sign in to Windows (off by "
+     "default, installed app only). When Windows starts it, the app waits in "
+     "the tray (the notification area near the clock) without a window, and "
+     "nothing downloads until you start it. Click the tray icon, or right-click "
+     "it and choose Open, to see the window.\n\n"
+     "Minimizing the window also sends it to the tray instead of the taskbar. "
+     "The X button still quits the app, and asks first if a download is "
+     "running. Right-click the tray icon and choose Quit to close it from there."),
     ("Several downloads at once",
      "Settings has Downloads at the same time, from 1 to 3 (1 is the "
      "default). With 2 or 3, that many downloads run together, each with its "

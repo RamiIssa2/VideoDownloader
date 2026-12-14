@@ -1,5 +1,7 @@
 """The Settings page, in sections."""
 
+import logging
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.output import AUDIO_FORMATS, LABELS, VIDEO_FORMATS
+from app.infra import autostart
 from app.infra.settings import Settings
 from app.sites.registry import SOURCES
 from app.ui.dialogs import ChoiceDialog
@@ -30,6 +33,8 @@ from app.ui.widgets.setting_row import SettingRow, StepSlider
 from app.ui.widgets.page_header import PageHeader, add_section
 from app.ui.widgets.common import flush_layouts, plain_label
 from app.ui.widgets.short_warning import ShortWarning
+
+log = logging.getLogger(__name__)
 
 
 MAX_WIDTH = 0               # 0: the rows use the whole width
@@ -96,13 +101,6 @@ class SettingsPage(QWidget):
             "folder inside a download only affects that download."))
         body.addWidget(folder_note)
 
-        self.keep_history = QCheckBox()
-        self.keep_history.toggled.connect(self._on_keep_history)
-        body.addWidget(SettingRow(
-            self.tr("Keep download history"), self.keep_history, self.tr(
-                "Saved on this PC only. When off, finished downloads leave the "
-                "list when you close the app. Unfinished ones are always saved.")))
-
         self.parallel = StepSlider([(n, str(n)) for n in (1, 2, 3)])
         self.parallel.changed.connect(self._on_parallel)
         body.addWidget(SettingRow(
@@ -121,6 +119,8 @@ class SettingsPage(QWidget):
             "applies to each download, so 2 downloads at 300 KB/s use "
             "600 KB/s. It applies to the next download that starts.")))
 
+        # ----- Preferences -----
+        body = self._section(layout, self.tr("Preferences"))
         self.after_queue = self._choice(
             (("nothing", self.tr("Do nothing")), ("close", self.tr("Close the app")),
              ("shutdown", self.tr("Shut down the PC"))), self._on_after_queue)
@@ -137,6 +137,27 @@ class SettingsPage(QWidget):
             self.notify, self.tr(
                 "One message when the whole queue is done, and only if the app "
                 "is not the window you are using.")))
+
+        self.autostart = QCheckBox()
+        self.autostart.toggled.connect(self._on_autostart)
+        self.autostart_row = SettingRow(
+            self.tr("Start Video Downloader when I sign in to Windows"),
+            self.autostart, self.tr(
+                "It opens in the notification area (the tray) without a window. "
+                "Nothing downloads until you start it. Works in the installed "
+                "app only."))
+        self.autostart.setEnabled(autostart.available())
+        if not autostart.available():
+            self.autostart.setToolTip(self.tr(
+                "Only the installed app can start with Windows."))
+        body.addWidget(self.autostart_row)
+
+        self.keep_history = QCheckBox()
+        self.keep_history.toggled.connect(self._on_keep_history)
+        body.addWidget(SettingRow(
+            self.tr("Keep download history"), self.keep_history, self.tr(
+                "Saved on this PC only. When off, finished downloads leave the "
+                "list when you close the app. Unfinished ones are always saved.")))
 
         # ----- Formats -----
         body = self._section(layout, self.tr("Formats"))
@@ -229,6 +250,23 @@ class SettingsPage(QWidget):
             (("small", self.tr("Small")), ("normal", self.tr("Normal")),
              ("large", self.tr("Large"))), self._on_appearance)
         body.addWidget(SettingRow(self.tr("Text size"), self.text_size))
+
+        # ----- Updates -----
+        body = self._section(layout, self.tr("Updates"))
+        self.auto_update = QCheckBox()
+        self.auto_update.toggled.connect(self._on_auto_update)
+        body.addWidget(SettingRow(
+            self.tr("Check for updates automatically"), self.auto_update, self.tr(
+                "Looks for a newer version of the app and of yt-dlp a few "
+                "seconds after the app starts, when it is due. It only "
+                "checks and tells you: nothing is installed without you. It "
+                "uses the connection chosen in About.")))
+        self.update_gap = self._choice(
+            tuple((key, self.tr(label)) for key, label in (
+                ("day", "Once a day"), ("week", "Once a week"),
+                ("month", "Once a month"))), self._on_update_gap)
+        self.update_gap_row = SettingRow(self.tr("How often"), self.update_gap)
+        body.addWidget(self.update_gap_row)
 
         # ----- Data -----
         body = self._section(layout, self.tr("Data"))
@@ -343,6 +381,26 @@ class SettingsPage(QWidget):
     def _on_after_queue(self) -> None:
         self._settings.after_queue = self.after_queue.currentData()
 
+    def _on_auto_update(self, on: bool) -> None:
+        self._settings.auto_update_check = on
+        self.update_gap_row.setVisible(on)
+
+    def _on_update_gap(self) -> None:
+        self._settings.update_gap = self.update_gap.currentData()
+
+    def _on_autostart(self, on: bool) -> None:
+        self._settings.start_with_windows = on
+        self._apply_autostart()
+
+    def _apply_autostart(self) -> None:
+        if not autostart.available():
+            return
+        try:
+            autostart.apply(autostart.WindowsRunValue(),
+                            Path(sys.executable), self._settings.start_with_windows)
+        except OSError:
+            log.warning("Start with Windows could not be changed", exc_info=True)
+
     def _on_notify(self, on: bool) -> None:
         self._settings.notify = on
 
@@ -369,7 +427,8 @@ class SettingsPage(QWidget):
         widgets = (self.keep_history, self.audio_format, self.video_format,
                    self.page_size, self.details_wait, self.auto_retry, self.gap,
                    self.direct, self.theme, self.text_size, self.speed, self.parallel,
-                   self.notify, self.detailed_logs, self.after_queue)
+                   self.notify, self.detailed_logs, self.after_queue,
+                   self.autostart, self.auto_update, self.update_gap)
         for widget in widgets:
             widget.blockSignals(True)
         self.direct.setChecked(s.youtube_remember_direct)
@@ -385,6 +444,10 @@ class SettingsPage(QWidget):
         self.parallel.set_value(s.parallel_downloads)
         self._select(self.after_queue, s.after_queue)
         self.notify.setChecked(s.notify)
+        self.autostart.setChecked(s.start_with_windows)
+        self.auto_update.setChecked(s.auto_update_check)
+        self._select(self.update_gap, s.update_gap)
+        self.update_gap_row.setVisible(s.auto_update_check)
         self.detailed_logs.setChecked(s.detailed_logs)
         self._select(self.theme, s.theme)
         self._select(self.text_size, s.text_size)
@@ -449,6 +512,7 @@ class SettingsPage(QWidget):
             self._settings.reset()
             self._controller.manager.set_keep_history(self._settings.keep_history)
             self._load_values()
+            self._apply_autostart()
             self._apply_appearance()
             self._controller.manager.set_speed_limit(self._settings.speed_limit)
             set_detailed_logging(self._settings.detailed_logs)

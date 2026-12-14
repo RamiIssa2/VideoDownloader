@@ -212,6 +212,37 @@ def _no_hash(what: str, text: str) -> ToolError:
     return ToolError(f"The {what} checksum could not be found.")
 
 
+def _ffmpeg_newest(open_url: Opener):
+    """({asset name: asset}, (major, minor, name)) of the newest ffmpeg build."""
+    try:
+        release = json.loads(_fetch_text(open_url, src.FFMPEG_RELEASE_API))
+        assets = {a["name"]: a for a in release["assets"]}
+    except (ValueError, KeyError, TypeError) as error:
+        raise ToolError("The ffmpeg download list was not understood.") from error
+    pattern = re.compile(src.FFMPEG_NAME_PATTERN)
+    found = [(int(m.group(1)), int(m.group(2)), name)
+             for name in assets if (m := pattern.match(name))]
+    if not found or src.FFMPEG_SUMS_NAME not in assets:
+        raise ToolError("No ffmpeg download was found on the official page.")
+    return assets, max(found)
+
+
+def ffmpeg_latest_version(open_url: Opener) -> str:
+    """The newest ffmpeg as "9.1.0" (the builds are named by major.minor)."""
+    _assets, (major, minor, _name) = _ffmpeg_newest(open_url)
+    return f"{major}.{minor}.0"
+
+
+def deno_latest_version(open_url: Opener) -> str | None:
+    """The newest deno as "2.9.9", or None if the page could not be read."""
+    try:
+        tag = str(json.loads(_fetch_text(open_url, src.DENO_RELEASE_API))["tag_name"])
+    except (ToolError, ValueError, KeyError, TypeError):
+        return None
+    tag = tag.lstrip("vV")
+    return tag if re.fullmatch(r"\d+\.\d+\.\d+", tag) else None
+
+
 def make_plan(component: str, open_url: Opener) -> Plan:
     """Find the file and its published hash. Small requests only."""
     if component == "yt-dlp":
@@ -225,25 +256,16 @@ def make_plan(component: str, open_url: Opener) -> Plan:
         digest = find_hash(text, src.DENO_NAME)
         if not digest:
             raise _no_hash("deno", text)
-        return Plan("deno", src.DENO_URL, digest, archive=True)
+        return Plan("deno", src.DENO_URL, digest, archive=True,
+                    version=deno_latest_version(open_url) or "")
     if component == "ffmpeg":
-        try:
-            release = json.loads(_fetch_text(open_url, src.FFMPEG_RELEASE_API))
-            assets = {a["name"]: a for a in release["assets"]}
-        except (ValueError, KeyError, TypeError) as error:
-            raise ToolError("The ffmpeg download list was not understood.") from error
-        pattern = re.compile(src.FFMPEG_NAME_PATTERN)
-        found = [(int(m.group(1)), int(m.group(2)), name)
-                 for name in assets if (m := pattern.match(name))]
-        if not found or src.FFMPEG_SUMS_NAME not in assets:
-            raise ToolError("No ffmpeg download was found on the official page.")
-        major, minor, name = max(found)
+        assets, (major, minor, name) = _ffmpeg_newest(open_url)
         sums = _fetch_text(open_url, assets[src.FFMPEG_SUMS_NAME]["browser_download_url"])
         digest = find_hash(sums, name)
         if not digest:
             raise _no_hash("ffmpeg", sums)
         return Plan("ffmpeg", assets[name]["browser_download_url"], digest,
-                    version=f"{major}.{minor}", size=int(assets[name].get("size") or 0),
+                    version=f"{major}.{minor}.0", size=int(assets[name].get("size") or 0),
                     archive=True)
     raise ValueError(component)
 
@@ -404,6 +426,104 @@ def install(plan: Plan, downloaded: Path, tools_dir: Path) -> None:
     downloaded.unlink(missing_ok=True)
 
 
+# ----- the backup of ffmpeg and deno (yt-dlp keeps its own, see updates.py) -----
+
+BACKUP_DIR = "backup"
+BACKUP_NOTE = "backup.json"
+BACKED_UP = ("ffmpeg", "deno")
+
+
+def component_files(tools_dir: Path, name: str) -> list[str]:
+    """The files that belong to a component: from tools.json, otherwise the
+    programs (and, for ffmpeg, the libraries beside them)."""
+    recorded = read_manifest(tools_dir).get("components", {}).get(name, {}).get("files")
+    if recorded:
+        return sorted(recorded)
+    files = list(REQUIRED[name])
+    if name == "ffmpeg":
+        files += sorted(p.name for p in tools_dir.glob("*.dll"))
+    return files
+
+
+def _move(source: Path, target: Path) -> None:
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            target.unlink()
+        shutil.move(str(source), str(target))
+    except PermissionError as error:
+        raise ToolError(f"{source.name} is in use. Close the app's downloads "
+                        "and try again.") from error
+
+
+def backup_component(tools_dir: Path, name: str, version: str = "") -> None:
+    """Move the component's files into tools\\backup\\<name>. One backup is
+    kept: an older one is deleted. Raises ToolError if a file is in use (then
+    everything already moved is put back)."""
+    folder = tools_dir / BACKUP_DIR / name
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    entry = read_manifest(tools_dir).get("components", {}).get(name, {})
+    moved: list[str] = []
+    try:
+        for rel in component_files(tools_dir, name):
+            if (tools_dir / rel).is_file():
+                _move(tools_dir / rel, folder / rel)
+                moved.append(rel)
+    except ToolError:
+        for rel in moved:
+            _move(folder / rel, tools_dir / rel)
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    note = {"version": version or entry.get("version", ""),
+            "files": entry.get("files", {})}
+    (folder / BACKUP_NOTE).write_text(json.dumps(note, indent=1), encoding="utf-8")
+
+
+def backups(tools_dir: Path) -> dict[str, str]:
+    """{component: version label} for each saved backup."""
+    found = {}
+    for name in BACKED_UP:
+        note = tools_dir / BACKUP_DIR / name / BACKUP_NOTE
+        if note.is_file():
+            try:
+                found[name] = str(json.loads(note.read_text(encoding="utf-8")).get("version", ""))
+            except (OSError, ValueError):
+                found[name] = ""
+    return found
+
+
+def restore_component(tools_dir: Path, name: str) -> str:
+    """Put the backed-up files back (the current ones are removed first) and
+    delete the backup. Returns the restored version label."""
+    folder = tools_dir / BACKUP_DIR / name
+    note_file = folder / BACKUP_NOTE
+    try:
+        note = json.loads(note_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ToolError("There is no earlier version saved.") from error
+    for rel in component_files(tools_dir, name):
+        try:
+            (tools_dir / rel).unlink(missing_ok=True)
+        except PermissionError as error:
+            raise ToolError(f"{rel} is in use. Close the app's downloads "
+                            "and try again.") from error
+    for file in folder.iterdir():
+        if file.name != BACKUP_NOTE:
+            _move(file, tools_dir / file.name)
+    files = note.get("files") or {}
+    if not files:
+        files = {rel: {"size": (tools_dir / rel).stat().st_size,
+                       "sha256": sha256_file(tools_dir / rel)}
+                 for rel in REQUIRED[name] if (tools_dir / rel).is_file()}
+    data = read_manifest(tools_dir)
+    data.setdefault("components", {})[name] = {
+        "version": note.get("version", ""), "files": files}
+    _write_manifest(tools_dir, data)
+    shutil.rmtree(folder, ignore_errors=True)
+    return str(note.get("version", ""))
+
+
 @dataclass
 class SetupResult:
     ok: bool
@@ -414,9 +534,13 @@ class SetupResult:
 def get_tools(components, tools_dir: Path, connection: ConnectionMode,
               progress: Progress, cancelled: threading.Event,
               open_url: Opener | None = None,
-              sleep: Callable[[float], None] = time.sleep) -> SetupResult:
+              sleep: Callable[[float], None] = time.sleep,
+              keep_backup: bool = False,
+              labels: dict[str, str] | None = None) -> SetupResult:
     """Download and install the given components, one after the other. The
-    ones that were finished stay, so a later try only does what is left."""
+    ones that were finished stay, so a later try only does what is left.
+    keep_backup: the old ffmpeg/deno are moved to tools\\backup first, and put
+    back if the new ones can't be installed (labels: their version numbers)."""
     open_url = open_url or make_opener(connection)
     tools_dir.mkdir(parents=True, exist_ok=True)
     done: list[str] = []
@@ -427,7 +551,15 @@ def get_tools(components, tools_dir: Path, connection: ConnectionMode,
             file = download(plan, tools_dir / DOWNLOAD_DIR, open_url, progress,
                             cancelled, sleep)
             progress(name, 0, -1)                       # -1: installing
-            install(plan, file, tools_dir)
+            if keep_backup and name in BACKED_UP:
+                backup_component(tools_dir, name, (labels or {}).get(name, ""))
+                try:
+                    install(plan, file, tools_dir)
+                except (ToolError, OSError):
+                    restore_component(tools_dir, name)
+                    raise
+            else:
+                install(plan, file, tools_dir)
             done.append(name)
     except Cancelled:
         return SetupResult(False, "Stopped. You can continue later.", tuple(done))

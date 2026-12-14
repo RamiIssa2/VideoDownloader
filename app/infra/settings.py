@@ -91,6 +91,16 @@ class Settings:
         self._write("speed_limit", int(kb))
 
     @property
+    def start_with_windows(self) -> bool:
+        """Start the app when the person signs in to Windows (off by default).
+        The Run entry itself is written by app.infra.autostart."""
+        return self._read().get("start_with_windows") is True
+
+    @start_with_windows.setter
+    def start_with_windows(self, value: bool) -> None:
+        self._write("start_with_windows", bool(value))
+
+    @property
     def parallel_downloads(self) -> int:
         """How many downloads may run at the same time: 1 to 3 (default 1)."""
         value = self._read().get("parallel_downloads")

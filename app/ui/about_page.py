@@ -13,19 +13,21 @@ from PySide6.QtWidgets import (
     QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 from app.core.models import ConnectionMode
-from app.infra import appupdate, toolsetup, updates
+from app.infra import appupdate, toolsetup, toolupdate, updates
+from app.infra.tool_sources import MINIMUM_VERSIONS
 from app.infra.paths import FROZEN
 from app.infra.settings import Settings
 from app.ui.app_update_worker import AppUpdateWorker
 from app.ui.update_worker import UpdateWorker
-from app.ui.widgets.choice import Choice
+from app.ui.theme import COLORS, notifier
+from app.ui.widgets.choice import DropUpChoice
+from app.ui.widgets.popup_note import PopupNote
 from app.ui.widgets.common import plain_label
 from app.ui.widgets.page_header import PageHeader, add_section
 from app.ui.widgets.short_warning import ShortWarning
 from app.version import APP_NAME, APP_VERSION
 
 log = logging.getLogger(__name__)
-GAP_LABELS = {"day": "Once a day", "week": "Once a week", "month": "Once a month"}
 
 
 class AboutPage(QWidget):
@@ -33,6 +35,7 @@ class AboutPage(QWidget):
     badge = Signal(bool)       # show or hide the blue dot on the sidebar button
     repair_requested = Signal(object)   # {tool: status}: open the tools screen
     install_requested = Signal(str)     # the checked installer: run it and close
+    update_tools_requested = Signal(object)   # [tool, ...]: open the update screen
 
     def __init__(self, settings: Settings, tools_dir, controller) -> None:
         super().__init__()
@@ -40,6 +43,10 @@ class AboutPage(QWidget):
         self._tools = tools_dir
         self._controller = controller
         self._current = ""
+        self._versions: dict = {}      # what runs now: {tool: x.y.z}
+        self._tools_latest: dict = {}  # newest versions found by Check the tools
+        self._tools_newer: list[str] = []
+        self._announced_old = False
         self._silent = False           # the running check is the automatic one
         self.worker = UpdateWorker(tools_dir)
         self.worker.versions.connect(self._on_versions)
@@ -47,6 +54,7 @@ class AboutPage(QWidget):
         self.worker.check_failed.connect(self._on_check_failed)
         self.worker.finished.connect(self._on_finished)
         self.worker.tools_checked.connect(self._on_tools_checked)
+        self.worker.tools_report.connect(self._on_tools_report)
         self._release = None           # the newest release found by a check
         self._setup_path = ""          # a downloaded and checked installer
         self._app_silent = False
@@ -66,12 +74,15 @@ class AboutPage(QWidget):
         page = QVBoxLayout(self)
         page.setContentsMargins(0, 0, 0, 0)
         page.setSpacing(0)
-        page.addWidget(PageHeader(self.tr("About")))
+        self.folder_button = QPushButton(self.tr("Open tools folder"))
+        self.folder_button.clicked.connect(lambda _c=False: self._open_tools())
+        page.addWidget(PageHeader(self.tr("About"), self.folder_button))
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         page.addWidget(scroll, 1)
+        page.addWidget(self._build_connection_bar())
         content = QWidget()
         scroll.setWidget(content)
         root = QVBoxLayout(content)
@@ -136,67 +147,88 @@ class AboutPage(QWidget):
         self.busy_bar.hide()
         layout.addWidget(self.busy_bar)
 
-        self.connection = Choice()
-        self.connection.addItem(self.tr("System proxy"), False)
-        self.connection.addItem(self.tr("Direct"), True)
-        self.connection.currentIndexChanged.connect(self._on_connection)
-        conn_row = QHBoxLayout()
-        conn_row.setSpacing(10)
-        conn_row.addWidget(QLabel(self.tr("Connection for updates")))
-        conn_row.addWidget(self.connection)
-        conn_row.addStretch(1)
-        layout.addLayout(conn_row)
-        self.direct_warning = ShortWarning(
-            self.tr("Direct may expose your own IP address."),
-            self.tr("Direct skips your system proxy or VPN settings, so GitHub "
-                    "sees your own IP address. Updates only contact GitHub, "
-                    "never YouTube."))
-        layout.addWidget(self.direct_warning)
-
-        self.auto = QCheckBox(self.tr("Check for updates automatically"))
-        self.auto.toggled.connect(self._on_auto)
-        layout.addWidget(self.auto)
-        self.gap = Choice()
-        for key in updates.GAPS:
-            self.gap.addItem(self.tr(GAP_LABELS[key]), key)
-        self.gap.currentIndexChanged.connect(self._on_gap)
-        gap_row = QHBoxLayout()
-        gap_row.addWidget(self.gap)
-        gap_row.addStretch(1)
-        layout.addLayout(gap_row)
-        self.gap_row_widget = self.gap
-
         self.tools_info = ShortWarning(
-            self.tr("Other tools: ffmpeg and deno are shown only."), "",
+            self.tr("Other tools: ffmpeg and deno"), "",
             object_name="muted")
         layout.addWidget(self.tools_info)
         tools_row = QHBoxLayout()
         tools_row.setSpacing(10)
-        self.folder_button = QPushButton(self.tr("Open tools folder"))
-        self.folder_button.clicked.connect(lambda _c=False: self._open_tools())
-        tools_row.addWidget(self.folder_button)
         self.verify_button = QPushButton(self.tr("Check the tools"))
         self.verify_button.clicked.connect(lambda _c=False: self._verify_tools())
         tools_row.addWidget(self.verify_button)
+        self.update_tools_button = QPushButton(self.tr("Update tools"))
+        self.update_tools_button.clicked.connect(lambda _c=False: self._update_tools())
+        tools_row.addWidget(self.update_tools_button)
+        self.restore_tools_button = QPushButton(self.tr("Restore tools"))
+        self.restore_tools_button.clicked.connect(lambda _c=False: self._restore_tools())
+        tools_row.addWidget(self.restore_tools_button)
         tools_row.addStretch(1)
         layout.addLayout(tools_row)
         root.addStretch(1)
         self._load()
         self.worker.read_versions()      # also sets the dot at the start
 
+    def _build_connection_bar(self) -> QWidget:
+        """Fixed at the bottom of the page: the warning on the left (its details
+        float above it), the connection choice on the right (its list opens
+        upward). Nothing here pushes the page."""
+        bar = QWidget()
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(28, 6, 28, 12)
+        row.setSpacing(10)
+        self.direct_warning = QLabel()
+        self.direct_warning.setObjectName("warning")
+        self.direct_warning.setTextFormat(Qt.TextFormat.RichText)
+        self.direct_warning.setTextInteractionFlags(
+            Qt.TextInteractionFlag.LinksAccessibleByMouse
+            | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        self.direct_warning.linkActivated.connect(lambda _l: self._show_direct_details())
+        self.direct_note = PopupNote(self, self.tr(
+            "Direct skips your system proxy or VPN settings, so GitHub sees "
+            "your own IP address. Updates only contact GitHub, never YouTube."))
+        row.addWidget(self.direct_warning)
+        row.addStretch(1)          # keeps the connection choice at the right
+        row.addWidget(QLabel(self.tr("Connection for updates")))
+        self.connection = DropUpChoice()
+        self.connection.addItem(self.tr("System proxy"), False)
+        self.connection.addItem(self.tr("Direct"), True)
+        self.connection.currentIndexChanged.connect(self._on_connection)
+        row.addWidget(self.connection)
+        self._direct_note_closed = 0.0
+        self.direct_note.closed.connect(self._note_closed)
+        self._render_direct_warning()
+        notifier.changed.connect(self._render_direct_warning)   # the link's colour
+        return bar
+
+    def _note_closed(self) -> None:
+        self._direct_note_closed = time.monotonic()
+
+    def _render_direct_warning(self) -> None:
+        name = self.tr("See more")
+        self.direct_warning.setText(
+            self.tr("Direct may expose your own IP address.")
+            + f' <a href="more" style="color:{COLORS["accent_hover"]}; '
+              f'text-decoration:none; font-weight:600">{name}</a>')
+
+    def _show_direct_details(self) -> None:
+        # A click on the link while the card is open first closes it (like a
+        # click anywhere else); that same click must not open it again.
+        if time.monotonic() - self._direct_note_closed < 0.4:
+            return
+        self.direct_note.show_above(self.direct_warning)
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+        super().showEvent(event)
+        self._load()               # after a reset in Settings, for example
+
     # ----- state -----
 
     def _load(self) -> None:
         s = self._settings
-        for w in (self.connection, self.auto, self.gap):
-            w.blockSignals(True)
+        self.connection.blockSignals(True)
         self.connection.setCurrentIndex(1 if s.update_direct else 0)
-        self.auto.setChecked(s.auto_update_check)
-        self.gap.setCurrentIndex(max(0, self.gap.findData(s.update_gap)))
-        for w in (self.connection, self.auto, self.gap):
-            w.blockSignals(False)
+        self.connection.blockSignals(False)
         self.direct_warning.setVisible(s.update_direct)
-        self.gap.setVisible(s.auto_update_check)
         self._refresh_buttons()
 
     def _pending(self) -> str:
@@ -210,7 +242,8 @@ class AboutPage(QWidget):
     def _refresh_buttons(self) -> None:
         known = self._pending()
         newer = bool(known)
-        self.badge.emit(newer or bool(self._pending_app()))
+        self.badge.emit(newer or bool(self._pending_app())
+                        or bool(self._tools_too_old()))
         self._refresh_app()
         self.update_button.setVisible(newer)
         self.update_button.setText(self.tr("Update yt-dlp to {}").format(known))
@@ -222,6 +255,52 @@ class AboutPage(QWidget):
         self.restore_button.setVisible(backup is not None)
         self.restore_button.setText(self.tr("Restore version {}").format(backup))
         self.restore_button.setEnabled(not self._controller.is_downloading())
+        self._refresh_tools_buttons()
+
+    # ----- ffmpeg and deno (Update tools / Restore tools) -----
+
+    def _tools_too_old(self) -> list[str]:
+        return toolupdate.too_old(self._versions)
+
+    def _tools_todo(self) -> list[str]:
+        return list(dict.fromkeys(self._tools_too_old() + self._tools_newer))
+
+    def _refresh_tools_buttons(self) -> None:
+        busy = self._controller.is_downloading()
+        todo = self._tools_todo()
+        self.update_tools_button.setVisible(bool(todo))
+        self.update_tools_button.setEnabled(not busy and not self.worker.busy)
+        self.update_tools_button.setToolTip(
+            self.tr("Wait until the downloads finish.") if busy
+            else self.tr("Updates: {}").format(", ".join(todo)))
+        saved = toolsetup.backups(self._tools)
+        self.restore_tools_button.setVisible(bool(saved))
+        self.restore_tools_button.setEnabled(not busy and not self.worker.busy)
+        self.restore_tools_button.setToolTip(
+            self.tr("Back to: {}").format(
+                ", ".join(f"{n} {v}".strip() for n, v in saved.items()))
+            if saved else "")
+
+    def _update_tools(self) -> None:
+        todo = self._tools_todo()
+        if not todo or self._controller.is_downloading() or self.worker.busy:
+            return
+        self.update_tools_requested.emit(todo)
+
+    def tools_updated(self) -> None:
+        """Back from the update screen: look at the tools again."""
+        self._tools_newer = []
+        self._tools_latest = {}
+        self.worker.read_versions()
+        self._refresh_buttons()
+
+    def _restore_tools(self) -> None:
+        if self._controller.is_downloading() or self.worker.busy:
+            return
+        self.busy_bar.show()
+        self.status.setText(self.tr("Restoring the tools…"))
+        self.restore_tools_button.setEnabled(False)
+        self.worker.restore_tools()
 
     # ----- the app's own update -----
 
@@ -293,7 +372,8 @@ class AboutPage(QWidget):
             self._install_after_check = False
             if not self._app_silent:
                 self.app_status.setText(self.tr("Video Downloader is up to date."))
-        self.badge.emit(bool(self._pending()) or bool(self._pending_app()))
+        self.badge.emit(bool(self._pending()) or bool(self._pending_app())
+                        or bool(self._tools_too_old()))
         self._refresh_app()
 
     def _on_app_check_failed(self, message: str) -> None:
@@ -369,11 +449,31 @@ class AboutPage(QWidget):
         self.version_label.setText(
             self.tr("Version {}").format(self._current) if self._current
             else self.tr("yt-dlp doesn't run. Check the tools folder."))
-        lines = [f"{name}: {version or self.tr('not found')}"
-                 for name, version in found.items() if name != "yt-dlp"]
-        self.tools_info.set_text(
-            self.tr("Other tools: ffmpeg and deno are shown only."), "\n".join(lines))
+        self._versions = found
+        self._show_tools_info()
+        old = self._tools_too_old()
+        if old and not self._announced_old:
+            self._announced_old = True
+            self.notice.emit(self.tr(
+                "{} is too old for this app. Update it in the About page.").format(
+                    ", ".join(old)))
         self._refresh_buttons()
+
+    def _show_tools_info(self) -> None:
+        old = self._tools_too_old()
+        lines = []
+        for name, version in self._versions.items():
+            if name == "yt-dlp":
+                continue
+            line = f"{name} {version or self.tr('not found')}"
+            if name in old:
+                line += " - " + self.tr("too old for this app (needs {} or newer)").format(
+                    MINIMUM_VERSIONS[name])
+            elif name in self._tools_newer:
+                line += " - " + self.tr("{} is available").format(self._tools_latest[name])
+            lines.append(line)
+        self.tools_info.set_text(self.tr("Other tools: ffmpeg and deno"), "\n".join(lines),
+                                 keep_expanded=True)
 
     # ----- checking -----
 
@@ -456,27 +556,46 @@ class AboutPage(QWidget):
         self._settings.update_direct = bool(self.connection.currentData())
         self.direct_warning.setVisible(self._settings.update_direct)
 
-    def _on_auto(self, on: bool) -> None:
-        self._settings.auto_update_check = on
-        self.gap.setVisible(on)
-
-    def _on_gap(self) -> None:
-        self._settings.update_gap = self.gap.currentData()
-
     def _verify_tools(self) -> None:
         if self.worker.busy:
             return
         self.verify_button.setEnabled(False)
+        self.busy_bar.show()
+        self.status.setText(self.tr("Checking the tools…"))
         self.notice.emit(self.tr("Checking the tools…"))
-        self.worker.check_tools()
+        self.worker.check_tools(self._connection())
 
     def _on_tools_checked(self, status: dict) -> None:
-        self.worker.busy = False
-        self.verify_button.setEnabled(True)
         if toolsetup.problems(status):
+            self.worker.busy = False
+            self.verify_button.setEnabled(True)
+            self.busy_bar.hide()
+            self.status.setText("")
             self.repair_requested.emit(status)
         else:
-            self.notice.emit(self.tr("All the tools are fine."))
+            self.notice.emit(self.tr("The tools are fine. Looking for newer versions…"))
+
+    def _on_tools_report(self, report) -> None:
+        self.worker.busy = False
+        self.verify_button.setEnabled(True)
+        self.busy_bar.hide()
+        self.status.setText("")
+        self._versions = report.installed
+        self._tools_latest = report.latest
+        self._tools_newer = list(report.newer)
+        self._show_tools_info()
+        todo = report.to_update
+        if todo:
+            what = ", ".join(f"{n} {report.latest[n]}" if n in report.latest else n
+                             for n in todo)
+            self.notice.emit(self.tr("The tools are fine. Updates: {}. Click Update tools "
+                                     "in the About page.").format(what))
+        elif report.lookup_failed:
+            self.notice.emit(self.tr("The tools are fine. The check for newer versions "
+                                     "didn't work. Try again later."))
+        else:
+            self.notice.emit(self.tr("The tools are fine and up to date."))
+        self._refresh_buttons()
 
     def _open_tools(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._tools)))

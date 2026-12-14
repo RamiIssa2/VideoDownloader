@@ -77,6 +77,10 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
 begin
+  if CurUninstallStep = usUninstall then
+    // "Start with Windows" entry of this user (if the setting was on).
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run',
+                   'VideoDownloader');
   if CurUninstallStep = usPostUninstall then
   begin
     DataDir := ExpandConstant('{localappdata}\VideoDownloader');

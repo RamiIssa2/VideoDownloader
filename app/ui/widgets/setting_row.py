@@ -132,7 +132,7 @@ class SettingRow(QFrame):
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         # A tick box is also switched by a click on its name.
-        if (isinstance(self.control, QCheckBox)
+        if (isinstance(self.control, QCheckBox) and self.control.isEnabled()
                 and event.button() == Qt.MouseButton.LeftButton
                 and event.position().y() < self._top.geometry().bottom()):
             self.control.toggle()

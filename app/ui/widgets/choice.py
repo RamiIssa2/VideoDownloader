@@ -1,8 +1,8 @@
 """A drop-down list whose items follow the style sheet (hover colour and so on)."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt
 from PySide6.QtGui import QWheelEvent
-from PySide6.QtWidgets import QComboBox, QStyledItemDelegate
+from PySide6.QtWidgets import QApplication, QComboBox, QStyledItemDelegate
 
 
 class Choice(QComboBox):
@@ -29,3 +29,39 @@ class Choice(QComboBox):
             super().wheelEvent(event)
         else:
             event.ignore()
+
+
+class _MoveOnShow(QObject):
+    """Moves the list as it is shown, before anything is drawn, so it never
+    appears below the box first."""
+
+    def __init__(self, box: "DropUpChoice") -> None:
+        super().__init__(box)
+        self._box = box
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 (Qt's name)
+        if event.type() == QEvent.Type.Show:
+            self._box.place_list(watched)
+        return False
+
+
+class DropUpChoice(Choice):
+    """Its list opens above it, with the right edges level (for a dropdown in
+    the bottom right corner), and its arrow points up."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("dropUp")
+        # No sliding animation: it would start below the box.
+        QApplication.setEffectEnabled(Qt.UIEffect.UI_AnimateCombo, False)
+        self._mover = _MoveOnShow(self)
+        self.view().window().installEventFilter(self._mover)
+
+    def place_list(self, frame) -> None:
+        top_left = self.mapToGlobal(QPoint(0, 0))
+        frame.move(top_left.x() + self.width() - frame.width(),
+                   top_left.y() - frame.height())
+
+    def showPopup(self) -> None:  # noqa: N802 (Qt's name)
+        super().showPopup()
+        self.place_list(self.view().window())     # in case the first move was undone

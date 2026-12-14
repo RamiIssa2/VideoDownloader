@@ -67,7 +67,10 @@ QFrame#settingRow QLabel, QFrame#settingRow QCheckBox,
 QFrame#settingRow QSlider {{ background: transparent; }}
 QFrame#settingRow QCheckBox::indicator {{ width: 16px; height: 16px; border: 2px solid {muted};
     border-radius: 4px; background: {field}; }}
+QLabel#popupCard {{ background: {field}; color: {text}; border: 1px solid {border};
+    border-radius: 6px; padding: 10px 12px; }}
 QFrame#settingRow QCheckBox::indicator:hover {{ border-color: {accent_hover}; }}
+QFrame#settingRow QCheckBox::indicator:disabled {{ background: {border}; border-color: {border}; }}
 QFrame#settingRow QCheckBox::indicator:checked {{ background: {accent}; border-color: {accent};
     image: url({assets}/check.svg); }}
 QSlider::groove:horizontal {{ height: 4px; background: {border}; border-radius: 2px; }}
@@ -100,6 +103,8 @@ QComboBox::drop-down {{ subcontrol-origin: border; subcontrol-position: center r
 QComboBox::down-arrow {{ image: url("{assets}/arrow_down.png");
     width: 12px; height: 8px; }}
 QComboBox::down-arrow:disabled {{ image: url("{assets}/arrow_down_disabled.png"); }}
+QComboBox#dropUp::down-arrow {{ image: url("{assets}/arrow_up.png"); }}
+QComboBox#dropUp::down-arrow:disabled {{ image: url("{assets}/arrow_up_disabled.png"); }}
 QComboBoxPrivateContainer {{ background: {field}; border: 1px solid {border};
     border-radius: 6px; }}
 QComboBox QAbstractItemView {{ background: {field}; border: none; outline: 0;

@@ -2,11 +2,13 @@
 
 import logging
 import sys
+from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
 from app.core.manager import DownloadManager
 from app.engine.ytdlp import YtDlpEngine
+from app.infra import autostart
 from app.infra.history import HistoryStore
 from app.infra.logging_setup import set_detailed_logging, setup_logging
 from app.infra.pending import PendingStore
@@ -58,7 +60,15 @@ def main() -> int:
     manager.load(PendingStore(settings_file.with_name("pending.json")))
     manager.seen_playlists = SeenPlaylists(settings_file.with_name("playlists.json"))
     window = MainWindow(engine, settings, manager)
-    window.show()
+    if autostart.available():
+        try:            # keeps the entry right after a move, and removes a stale one
+            autostart.apply(autostart.WindowsRunValue(), Path(sys.executable),
+                            settings.start_with_windows)
+        except OSError:
+            logging.getLogger(__name__).warning(
+                "Start with Windows could not be checked", exc_info=True)
+    if not (autostart.started_by_windows(sys.argv) and window.start_in_tray()):
+        window.show()
 
     return app.exec()
 

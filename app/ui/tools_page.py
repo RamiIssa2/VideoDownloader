@@ -19,12 +19,15 @@ MAX_WIDTH = 620
 
 class ToolsSetupPage(QWidget):
     ready = Signal()                 # every tool is in place
+    back = Signal()                  # leave the update screen without updating
 
     def __init__(self, settings: Settings, tools_dir) -> None:
         super().__init__()
         self._settings = settings
         self._todo: list[str] = []
         self._status: dict[str, str] = {}
+        self._update_mode = False        # Update tools (else: get or repair)
+        self.last_message = ""
         self.worker = ToolsWorker(tools_dir)
         self.worker.progress.connect(self._on_progress)
         self.worker.finished.connect(self._on_finished)
@@ -89,6 +92,10 @@ class ToolsSetupPage(QWidget):
         self.stop_button.hide()
         buttons.addWidget(self.start_button)
         buttons.addWidget(self.stop_button)
+        self.back_button = QPushButton(self.tr("Back"))
+        self.back_button.clicked.connect(lambda _c=False: self.back.emit())
+        self.back_button.hide()
+        buttons.addWidget(self.back_button)
         buttons.addStretch(1)
         column.addLayout(buttons)
 
@@ -105,6 +112,8 @@ class ToolsSetupPage(QWidget):
     def show_problems(self, status: dict[str, str]) -> None:
         """Show what is missing or damaged. Called at the start and by the check."""
         self._status = status
+        self._update_mode = False
+        self.back_button.hide()
         self._todo = toolsetup.problems(status)
         first_time = all(status.get(n) == toolsetup.MISSING for n in toolsetup.COMPONENTS)
         self.title.setText(self.tr("Get the tools") if first_time
@@ -127,6 +136,24 @@ class ToolsSetupPage(QWidget):
         self._idle(self.tr("Download the tools") if first_time else self.tr("Repair"))
         self.message.setText("")
 
+    def show_update(self, components: list[str]) -> None:
+        """Update tools: only these (ffmpeg and/or deno) are downloaded."""
+        self._update_mode = True
+        self._status = {}
+        self._todo = list(components)
+        self.title.setText(self.tr("Update the tools"))
+        total = sum(APPROX_MB[n] for n in self._todo)
+        self.intro.setText(self.tr(
+            "The newer versions come from the official pages on GitHub (about {} MB) "
+            "and are checked against their published checksums. The versions you "
+            "have now are saved first, so Restore tools in About can put them back. "
+            "Your settings and downloads are not touched.").format(total))
+        for name, (_text, state) in self._rows.items():
+            state.setText(self.tr("Update") if name in self._todo else self.tr("Not changed"))
+        self._idle(self.tr("Update tools"))
+        self.back_button.show()
+        self.message.setText("")
+
     def _idle(self, button_text: str) -> None:
         self.start_button.setText(button_text)
         self.start_button.setEnabled(True)
@@ -147,13 +174,14 @@ class ToolsSetupPage(QWidget):
         mode = (ConnectionMode.DIRECT if self._settings.update_direct
                 else ConnectionMode.SYSTEM_PROXY)
         self.start_button.hide()
+        self.back_button.hide()
         self.stop_button.show()
         self.stop_button.setEnabled(True)
         self.connection.setEnabled(False)
         self.bar.setRange(0, 0)
         self.bar.show()
         self.message.setText(self.tr("Starting…"))
-        self.worker.start(self._todo, mode)
+        self.worker.start(self._todo, mode, update=self._update_mode)
 
     def _stop(self) -> None:
         self.stop_button.setEnabled(False)
@@ -177,8 +205,15 @@ class ToolsSetupPage(QWidget):
 
     def _on_finished(self, ok: bool, message: str) -> None:
         if ok:
+            self.last_message = message if self._update_mode else ""
             self.message.setText(self.tr("Done."))
             self.ready.emit()
+            return
+        if self._update_mode:
+            stopped = message.startswith("Stopped")
+            self._idle(self.tr("Continue") if stopped else self.tr("Try again"))
+            self.back_button.show()
+            self.message.setText(message)
             return
         # Look again: some of the tools may be in place now.
         status = toolsetup.check_tools(self.worker._tools)

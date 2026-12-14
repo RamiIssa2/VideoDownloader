@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
     QStackedWidget,
@@ -120,6 +121,7 @@ class MainWindow(QMainWindow):
         self._root.addWidget(central)
         self._tools_page = ToolsSetupPage(settings, TOOLS_DIR)
         self._tools_page.ready.connect(self._tools_ready)
+        self._tools_page.back.connect(self._tools_back)
         self._root.addWidget(self._tools_page)
         self.setCentralWidget(self._root)
         self.floating = FloatingPanel(central)
@@ -129,6 +131,7 @@ class MainWindow(QMainWindow):
         self._watcher = QueueWatcher()
         self.controller.changed.connect(self._check_queue)
         self.about.repair_requested.connect(self._show_tools_page)
+        self.about.update_tools_requested.connect(self._show_tools_update)
         self.about.install_requested.connect(self._install_update)
         problems = toolsetup.problems(toolsetup.check_tools(TOOLS_DIR))
         if problems:
@@ -161,9 +164,19 @@ class MainWindow(QMainWindow):
         self._tools_page.show_problems(status)
         self._root.setCurrentWidget(self._tools_page)
 
-    def _tools_ready(self) -> None:
+    def _show_tools_update(self, components) -> None:
+        self._tools_page.show_update(components)
+        self._root.setCurrentWidget(self._tools_page)
+
+    def _tools_back(self) -> None:
         self._root.setCurrentIndex(0)
-        self.about.worker.read_versions()
+
+    def _tools_ready(self) -> None:
+        message, self._tools_page.last_message = self._tools_page.last_message, ""
+        self._root.setCurrentIndex(0)
+        self.about.tools_updated()
+        if message:
+            self.about.notice.emit(message)
         self._start_services()
 
     def show_guide(self) -> None:
@@ -300,12 +313,64 @@ class MainWindow(QMainWindow):
                 text += " " + see
             title = (self.tr("Downloads finished") if result.finished
                      else self.tr("Downloads failed"))
+        tray = self._ensure_tray()
+        tray.show()                        # the message needs the icon
+        tray.showMessage(
+            title, text, QSystemTrayIcon.MessageIcon.Information, 8000)
+        QTimer.singleShot(15000, self._hide_tray_if_shown)
+
+    # ----- the tray icon (minimized, or started by Windows) -----
+
+    def _ensure_tray(self) -> QSystemTrayIcon:
         if self._tray is None:
             self._tray = QSystemTrayIcon(app_icon(), self)
-        self._tray.show()                  # the message needs the icon
-        self._tray.showMessage(
-            title, text, QSystemTrayIcon.MessageIcon.Information, 8000)
-        QTimer.singleShot(15000, self._tray.hide)
+            self._tray.setToolTip(self.tr("Video Downloader"))
+            menu = QMenu(self)
+            menu.addAction(self.tr("Open"), self.restore_from_tray)
+            menu.addAction(self.tr("Quit"), self._quit_from_tray)
+            self._tray_menu = menu
+            self._tray.setContextMenu(menu)
+            self._tray.activated.connect(self._on_tray_activated)
+        return self._tray
+
+    def _on_tray_activated(self, reason) -> None:
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger,
+                      QSystemTrayIcon.ActivationReason.DoubleClick):
+            self.restore_from_tray()
+
+    def _hide_tray_if_shown(self) -> None:
+        """The icon is only there while the window is hidden (or for a message)."""
+        if self._tray is not None and self.isVisible():
+            self._tray.hide()
+
+    def minimize_to_tray(self) -> bool:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return False
+        self._ensure_tray().show()
+        self.hide()
+        return True
+
+    def restore_from_tray(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        if self._tray is not None:
+            self._tray.hide()
+
+    def _quit_from_tray(self) -> None:
+        self.restore_from_tray()       # so a question about downloads can be seen
+        self.close()
+
+    def start_in_tray(self) -> bool:
+        """Windows started the app: open in the tray, no window. Not done when
+        the person has something to do first (the guide, or the tools screen).
+        False: show the window as usual."""
+        if (not self._settings.guide_seen or self._root.currentIndex() != 0
+                or not QSystemTrayIcon.isSystemTrayAvailable()):
+            return False
+        self._ensure_tray().show()
+        log.info("Started by Windows: waiting in the tray")
+        return True
 
     def _ask_shutdown(self) -> None:
         if ShutdownDialog(self).exec() == QDialog.DialogCode.Accepted:
@@ -316,6 +381,10 @@ class MainWindow(QMainWindow):
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
+        # Minimizing sends the window to the tray, not the taskbar.
+        if (event.type() == QEvent.Type.WindowStateChange and self.isMinimized()
+                and QSystemTrayIcon.isSystemTrayAvailable()):
+            QTimer.singleShot(0, self.minimize_to_tray)
         # Back from another program: files may have been moved or deleted.
         if (event.type() == QEvent.Type.ActivationChange and self.isActiveWindow()
                 and hasattr(self, "downloads")):
@@ -334,4 +403,6 @@ class MainWindow(QMainWindow):
                 return
         self.new_download.shutdown()
         self.controller.shutdown()
+        if self._tray is not None:
+            self._tray.hide()          # no ghost icon after quitting
         event.accept()

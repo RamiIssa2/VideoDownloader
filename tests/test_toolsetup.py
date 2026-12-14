@@ -143,7 +143,7 @@ def test_get_everything_then_check_is_ok(tmp_path):
     assert not (tmp_path / "_download").exists()
     assert seen and seen[-1][2] == -1
     manifest = ts.read_manifest(tmp_path)["components"]
-    assert manifest["ffmpeg"]["version"] == "9.1"          # newest, not 8.1 or master
+    assert manifest["ffmpeg"]["version"] == "9.1.0"          # newest, not 8.1 or master
     assert "ffmpeg.exe" in manifest["ffmpeg"]["files"]
 
 

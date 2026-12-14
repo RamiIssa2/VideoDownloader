@@ -21,5 +21,14 @@ FFMPEG_NAME_PATTERN = r"^ffmpeg-n(\d+)\.(\d+)-latest-win64-lgpl-shared-\1\.\2\.z
 FFMPEG_SUMS_NAME = "checksums.sha256"
 FFMPEG_SKIP = ("ffplay.exe",)       # files of the zip's bin folder we don't need
 
+# deno's newest version number (the zip's name has none).
+DENO_RELEASE_API = "https://api.github.com/repos/denoland/deno/releases/latest"
+
+# The oldest version of each tool that the app works with. The app checks the
+# installed tools against this and asks for "Update tools" if one is older.
+# Raise a number here when a new feature needs a newer tool. yt-dlp has its
+# own update buttons, so it is not listed.
+MINIMUM_VERSIONS = {"ffmpeg": "6.0.0", "deno": "2.0.0"}
+
 # Shown before downloading (megabytes, approximately).
 APPROX_MB = {"yt-dlp": 23, "ffmpeg": 80, "deno": 42}

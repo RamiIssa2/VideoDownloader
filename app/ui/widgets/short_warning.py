@@ -64,11 +64,14 @@ class ShortWarning(QWidget):
         self.set_expanded(not self.expanded)
         self.linkActivated.emit(link)
 
-    def set_text(self, short: str, details: str) -> None:
+    def set_text(self, short: str, details: str, keep_expanded: bool = False) -> None:
         if (short, details) == (self._short, self._details):
             return                  # the same text again: stay open or closed
         self._short, self._details = short, details
-        self.set_expanded(False)
+        if not keep_expanded:
+            self.set_expanded(False)
+        else:
+            self._render()
 
     def set_expanded(self, expanded: bool) -> None:
         self.expanded = expanded
