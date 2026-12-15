@@ -346,8 +346,16 @@ class MainWindow(QMainWindow):
     def minimize_to_tray(self) -> bool:
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return False
-        self._ensure_tray().show()
+        tray = self._ensure_tray()
+        tray.show()
         self.hide()
+        if not self._settings.tray_hint_seen:      # once: where did it go?
+            self._settings.tray_hint_seen = True
+            tray.showMessage(
+                self.tr("Video Downloader is still running"),
+                self.tr("It is in the tray now. Click its icon to open it "
+                        "again, or right-click it and choose Quit."),
+                QSystemTrayIcon.MessageIcon.Information, 8000)
         return True
 
     def restore_from_tray(self) -> None:

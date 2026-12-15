@@ -17,6 +17,7 @@ from app.infra.paths import LOGS_DIR, TOOLS_DIR
 from app.infra.settings import Settings, default_settings_file
 from app.ui.app_icon import app_icon
 from app.ui.main_window import MainWindow
+from app.ui.single_instance import InstanceListener, ask_running_copy_to_show
 from app.ui.theme import apply_theme
 
 
@@ -48,6 +49,8 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Video Downloader")
     app.setWindowIcon(app_icon())
+    if ask_running_copy_to_show():      # already running: it shows its window
+        return 0
     settings_file = default_settings_file()
     settings = Settings(settings_file)
     apply_theme(app, settings.theme, settings.text_size)
@@ -67,6 +70,8 @@ def main() -> int:
         except OSError:
             logging.getLogger(__name__).warning(
                 "Start with Windows could not be checked", exc_info=True)
+    listener = InstanceListener()      # a second start asks this window to show
+    listener.show_requested.connect(window.restore_from_tray)
     if not (autostart.started_by_windows(sys.argv) and window.start_in_tray()):
         window.show()
 

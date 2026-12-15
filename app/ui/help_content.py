@@ -94,7 +94,9 @@ HELP = [
      "it and choose Open, to see the window.\n\n"
      "Minimizing the window also sends it to the tray instead of the taskbar. "
      "The X button still quits the app, and asks first if a download is "
-     "running. Right-click the tray icon and choose Quit to close it from there."),
+     "running. Right-click the tray icon and choose Quit to close it from there.\n\n"
+     "Only one copy of the app runs at a time. Starting it again (from the "
+     "desktop shortcut, say) brings the running window back."),
     ("Several downloads at once",
      "Settings has Downloads at the same time, from 1 to 3 (1 is the "
      "default). With 2 or 3, that many downloads run together, each with its "

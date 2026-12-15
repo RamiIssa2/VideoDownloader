@@ -68,6 +68,14 @@ class Settings:
     # ----- first-run guide
 
     @property
+    def tray_hint_seen(self) -> bool:
+        return self._read().get("tray_hint_seen") is True
+
+    @tray_hint_seen.setter
+    def tray_hint_seen(self, value: bool) -> None:
+        self._write("tray_hint_seen", bool(value))
+
+    @property
     def guide_seen(self) -> bool:
         return self._read().get("guide_seen") is True
 
