@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 
+from app.i18n import t
 from app.core.filenames import sanitize_filename
 from app.core.formatting import format_size
 from app.core.naming import name_in_use
@@ -67,8 +68,8 @@ class PlaylistRow:
         if self.entry.unavailable:
             return self.entry.unavailable
         if self.repeat_of is not None:
-            return f"Repeat of #{self.repeat_of}"
-        return self.marker.value if self.marker else ""
+            return t("Repeat of #{}").format(self.repeat_of)
+        return t(self.marker.value) if self.marker else ""
 
 
 def planned_name(position: int, total: int, title: str, video_id: str,
@@ -164,7 +165,8 @@ class PlaylistChoice:
             return ""
         start = self.page * self.page_size
         end = min(total, start + self.page_size)
-        return f"Page {self.page + 1} of {self.page_count} · videos {start + 1}-{end} of {total}"
+        return t("Page {} of {} · videos {}-{} of {}").format(
+            self.page + 1, self.page_count, start + 1, end, total)
 
     # ----- ticking -----
 
@@ -368,16 +370,16 @@ def describe_details(info: VideoInfo, mode: DownloadMode, cap: int | None,
     heights = qualities(info, mode)
     parts = []
     if heights:
-        parts.append("Qualities: " + ", ".join(f"{h}p" for h in heights))
+        parts.append(t("Qualities: {}").format(", ".join(f"{h}p" for h in heights)))
     size = estimate_size(info, mode, effective_quality(info, mode, cap), output)
     chosen = effective_quality(info, mode, cap)
-    what = mode.value if chosen is None else f"{chosen}p, {mode.value}"
+    what = t(mode.value) if chosen is None else f"{chosen}p, {t(mode.value)}"
     if output != "original":
-        what += f", {LABELS[output].split(' (')[0]}"
+        what += f", {t(LABELS[output]).split(' (')[0]}"
     if not heights and not size:
-        return "This website gives no quality or size details for this video."
-    parts.append(f"about {format_size(size)} ({what})" if size
-                 else f"size unknown ({what})")
+        return t("This website gives no quality or size details for this video.")
+    parts.append(t("about {} ({})").format(format_size(size), what) if size
+                 else t("size unknown ({})").format(what))
     return " · ".join(parts)
 
 
@@ -406,6 +408,6 @@ def minutes_text(count: int, gap_seconds: int) -> str | None:
     if count <= BIG_LIST or gap_seconds <= 0:
         return None
     minutes = math.ceil(count * gap_seconds / 60)
-    return (f"About {minutes} minutes of waiting in total, because of the "
-            f"{gap_seconds} s wait between downloads (plus the downloads "
-            "themselves).")
+    return t("About {} minutes of waiting in total, because of the {} s wait "
+             "between downloads (plus the downloads themselves)."
+             ).format(minutes, gap_seconds)

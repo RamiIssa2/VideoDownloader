@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.i18n import t
 from app.core.filenames import sanitize_filename
 from app.core.filters import RecordFilter, options
 from app.core.groups import Entry, build_entries, cancel_order, summarize
@@ -148,10 +149,10 @@ class _RowWidgets:
                                  (self.second, self.second_action, row.second)):
             if old is not new:
                 button.setIcon(icon(_ICON_NAMES[new]))
-                button.setAccessibleName(new.value)
+                button.setAccessibleName(t(new.value))
         self.first_action, self.second_action = row.first, row.second
-        self.first.setToolTip(row.first.value)
-        self.second.setToolTip(row.second.value + row.second_hint)
+        self.first.setToolTip(t(row.first.value))
+        self.second.setToolTip(t(row.second.value) + row.second_hint)
         self.second.setEnabled(row.second_enabled)
 
         self.status.setText(row.status)

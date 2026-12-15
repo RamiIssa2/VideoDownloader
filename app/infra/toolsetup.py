@@ -25,6 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.i18n import t
 from app.core.models import ConnectionMode
 from app.infra import tool_sources as src
 
@@ -167,7 +168,7 @@ def make_opener(connection: ConnectionMode) -> Opener:
 
     def open_url(url: str, start: int = 0):
         if not url.lower().startswith("https://"):
-            raise ToolError("Only secure (https) addresses are used.")
+            raise ToolError(t("Only secure (https) addresses are used."))
         headers = {"User-Agent": "VideoDownloader"}
         if start > 0:
             headers["Range"] = f"bytes={start}-"
@@ -188,7 +189,7 @@ def _fetch_text(open_url: Opener, url: str) -> str:
         raise
     except Exception as error:
         log.warning("Could not read %s: %s", url, type(error).__name__)
-        raise ToolError("A download page could not be reached.") from error
+        raise ToolError(t("A download page could not be reached.")) from error
 
 
 fetch_text = _fetch_text            # used by the app self-update too
@@ -209,7 +210,7 @@ class Plan:
 def _no_hash(what: str, text: str) -> ToolError:
     log.warning("The %s checksum text was not understood (%d characters): %r",
                 what, len(text), text[:160])
-    return ToolError(f"The {what} checksum could not be found.")
+    return ToolError(t("The {} checksum could not be found.").format(what))
 
 
 def _ffmpeg_newest(open_url: Opener):
@@ -218,12 +219,12 @@ def _ffmpeg_newest(open_url: Opener):
         release = json.loads(_fetch_text(open_url, src.FFMPEG_RELEASE_API))
         assets = {a["name"]: a for a in release["assets"]}
     except (ValueError, KeyError, TypeError) as error:
-        raise ToolError("The ffmpeg download list was not understood.") from error
+        raise ToolError(t("The ffmpeg download list was not understood.")) from error
     pattern = re.compile(src.FFMPEG_NAME_PATTERN)
     found = [(int(m.group(1)), int(m.group(2)), name)
              for name in assets if (m := pattern.match(name))]
     if not found or src.FFMPEG_SUMS_NAME not in assets:
-        raise ToolError("No ffmpeg download was found on the official page.")
+        raise ToolError(t("No ffmpeg download was found on the official page."))
     return assets, max(found)
 
 
@@ -318,7 +319,8 @@ def download(plan: Plan, folder: Path, open_url: Opener, progress: Progress,
                 free = shutil.disk_usage(folder).free
                 if free < total * 3:
                     raise ToolError(
-                        f"Not enough free disk space (about {total * 3 // 2**20} MB needed).")
+                        t("Not enough free disk space (about {} MB needed)."
+                          ).format(total * 3 // 2**20))
             with part.open("ab" if start else "wb") as out:
                 done = start
                 progress(plan.component, done, total)
@@ -344,11 +346,11 @@ def download(plan: Plan, folder: Path, open_url: Opener, progress: Progress,
         finally:
             response.close()
     if last_error is not None:
-        raise ToolError("The download stopped. Try again; it continues where it stopped.")
+        raise ToolError(t("The download stopped. Try again; it continues where it stopped."))
     if sha256_file(part) != plan.sha256:
         part.unlink(missing_ok=True)
-        raise ToolError("The downloaded file does not match its published checksum, "
-                        "so it was not used. Try again.")
+        raise ToolError(t("The downloaded file does not match its published checksum, "
+                          "so it was not used. Try again."))
     target = folder / name
     part.replace(target)
     return target
@@ -361,8 +363,8 @@ def _install_file(source: Path, target: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         source.replace(target)
     except PermissionError as error:
-        raise ToolError(f"{target.name} is in use. Close the app's downloads "
-                        "and try again.") from error
+        raise ToolError(t("{} is in use. Close the app's downloads and try again."
+                      ).format(target.name)) from error
 
 
 def _extract(archive: Path, tools_dir: Path, wanted: Callable[[str], str | None]) -> list[str]:
@@ -384,7 +386,7 @@ def _extract(archive: Path, tools_dir: Path, wanted: Callable[[str], str | None]
                     shutil.copyfileobj(source, out)
                 names.append(target_name)
     except zipfile.BadZipFile as error:
-        raise ToolError("The downloaded zip file is damaged. Try again.") from error
+        raise ToolError(t("The downloaded zip file is damaged. Try again.")) from error
     for name in names:
         _install_file(staging / name, tools_dir / name)
     shutil.rmtree(staging, ignore_errors=True)
@@ -414,7 +416,7 @@ def install(plan: Plan, downloaded: Path, tools_dir: Path) -> None:
         names = _extract(downloaded, tools_dir, _ffmpeg_member)
     missing = [exe for exe in REQUIRED[plan.component] if exe not in names]
     if missing:
-        raise ToolError("The download did not contain the expected files.")
+        raise ToolError(t("The download did not contain the expected files."))
     files = {}
     for name in names:
         path = tools_dir / name
@@ -452,8 +454,8 @@ def _move(source: Path, target: Path) -> None:
             target.unlink()
         shutil.move(str(source), str(target))
     except PermissionError as error:
-        raise ToolError(f"{source.name} is in use. Close the app's downloads "
-                        "and try again.") from error
+        raise ToolError(t("{} is in use. Close the app's downloads and try again."
+                      ).format(source.name)) from error
 
 
 def backup_component(tools_dir: Path, name: str, version: str = "") -> None:
@@ -501,13 +503,13 @@ def restore_component(tools_dir: Path, name: str) -> str:
     try:
         note = json.loads(note_file.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
-        raise ToolError("There is no earlier version saved.") from error
+        raise ToolError(t("There is no earlier version saved.")) from error
     for rel in component_files(tools_dir, name):
         try:
             (tools_dir / rel).unlink(missing_ok=True)
         except PermissionError as error:
-            raise ToolError(f"{rel} is in use. Close the app's downloads "
-                            "and try again.") from error
+            raise ToolError(t("{} is in use. Close the app's downloads and try again."
+                          ).format(rel)) from error
     for file in folder.iterdir():
         if file.name != BACKUP_NOTE:
             _move(file, tools_dir / file.name)
@@ -562,13 +564,13 @@ def get_tools(components, tools_dir: Path, connection: ConnectionMode,
                 install(plan, file, tools_dir)
             done.append(name)
     except Cancelled:
-        return SetupResult(False, "Stopped. You can continue later.", tuple(done))
+        return SetupResult(False, t("Stopped. You can continue later."), tuple(done))
     except ToolError as error:
         log.warning("Getting the tools failed: %s", error)
         return SetupResult(False, str(error), tuple(done))
     except OSError as error:
         log.warning("Getting the tools failed: %s", type(error).__name__)
-        return SetupResult(False, "A file could not be written. Check the folder "
-                           "and the free disk space.", tuple(done))
+        return SetupResult(False, t("A file could not be written. Check the folder "
+                             "and the free disk space."), tuple(done))
     shutil.rmtree(tools_dir / DOWNLOAD_DIR, ignore_errors=True)
-    return SetupResult(True, "The tools are ready.", tuple(done))
+    return SetupResult(True, t("The tools are ready."), tuple(done))

@@ -62,9 +62,8 @@ class TypeFilter(QPushButton):
         heading.setObjectName("muted")
         column.addWidget(heading)
         self._boxes = {}
-        for group, text in ((DEBUG, self.tr("Debug")), (INFO, self.tr("Info")),
-                            (WARNING, self.tr("Warning")),
-                            (ERROR, self.tr("Error"))):
+        for group, text in ((DEBUG, "Debug"), (INFO, "Info"),   # as in the log files
+                            (WARNING, "Warning"), (ERROR, "Error")):
             box = QCheckBox(text)
             box.setChecked(True)
             box.toggled.connect(lambda on, g=group: self._toggle(g, on))

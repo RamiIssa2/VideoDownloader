@@ -20,6 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.i18n import t
 from app.core.models import ConnectionMode
 from app.infra import toolsetup
 from app.infra.updates import is_newer, parse_version
@@ -61,12 +62,12 @@ def fetch_latest_release(connection: ConnectionMode, repo: str = RELEASES_REPO,
             response.close()
     except urllib.error.HTTPError as error:
         if error.code == 404:
-            raise AppUpdateError("No release has been published yet.") from error
+            raise AppUpdateError(t("No release has been published yet.")) from error
         log.warning("App update check failed: HTTP %s", error.code)
-        raise AppUpdateError("The check didn't work. Try again later.") from error
+        raise AppUpdateError(t("The check didn't work. Try again later.")) from error
     except Exception as error:
         log.warning("App update check failed: %s", type(error).__name__)
-        raise AppUpdateError("The check didn't work. Try again later.") from error
+        raise AppUpdateError(t("The check didn't work. Try again later.")) from error
     try:
         tag = str(data["tag_name"])
         version = tag.strip().lstrip("vV")
@@ -76,14 +77,14 @@ def fetch_latest_release(connection: ConnectionMode, repo: str = RELEASES_REPO,
         page = str(data.get("html_url", ""))
         sizes = {a["name"]: int(a.get("size") or 0) for a in data["assets"]}
     except (KeyError, TypeError, ValueError) as error:
-        raise AppUpdateError("The answer wasn't understood. Try again later.") from error
+        raise AppUpdateError(t("The answer wasn't understood. Try again later.")) from error
     name = f"{SETUP_PREFIX}{version}.exe"
     safe = f"https://github.com/{repo}/releases/download/"
     setup, sums = assets.get(name), assets.get(name + ".sha256")
     if not setup or not sums:
-        raise AppUpdateError(f"Version {version} has no installer yet.")
+        raise AppUpdateError(t("Version {} has no installer yet.").format(version))
     if not (setup.startswith(safe) and sums.startswith(safe)):
-        raise AppUpdateError("The update isn't on the official release page.")
+        raise AppUpdateError(t("The update isn't on the official release page."))
     return Release(version, setup, sums, sizes.get(name, 0), page,
                    _short_notes(data.get("body")))
 
@@ -115,7 +116,7 @@ def download_setup(release: Release, folder: Path, connection: ConnectionMode,
     try:
         digest = toolsetup.find_hash(toolsetup.fetch_text(open_url, release.sums_url), name)
         if not digest:
-            raise AppUpdateError("The checksum of the update could not be found.")
+            raise AppUpdateError(t("The checksum of the update could not be found."))
         target = folder / name
         if target.is_file() and toolsetup.sha256_file(target) == digest:
             return target                          # downloaded and checked before

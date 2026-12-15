@@ -9,6 +9,7 @@ from app.core.manager import Activity, DownloadManager
 from app.core.messages import error_text
 from app.core.models import ConnectionMode, DownloadRecord, RecordState
 from app.engine.errors import ErrorKind
+from app.i18n import t
 from app.sites.info import website  # noqa: F401  (also imported from here)
 
 DASH = "—"
@@ -77,8 +78,8 @@ def build_row(
     badge, site = website(record.request.url)
     name = (record.file_path.stem if record.file_path
             else record.request.name or record.title)
-    note = (f"Renamed from “{record.renamed_from}”: a file with that name "
-            "appeared." if record.renamed_from else "")
+    note = (t("Renamed from “{}”: a file with that name appeared."
+              ).format(record.renamed_from) if record.renamed_from else "")
     common = dict(name=name, badge=badge, website=site, note=note)
 
     if not record.is_unfinished:
@@ -86,7 +87,7 @@ def build_row(
             first=Action.DELETE, second=Action.FOLDER, second_hint="",
             second_enabled=(record.file_path is not None
                             and record.file_path.parent.is_dir()),
-            status="File not found" if missing else "Complete",
+            status=t("File not found") if missing else t("Complete"),
             can_open=not missing,
             size=DASH if record.size is None else format_size(record.size),
             time=finished_time(record.finished), **common)
@@ -102,7 +103,7 @@ def build_row(
         first=Action.CANCEL, size=size,
         percent=DASH if percent is None else f"{int(percent)}%",
         bar_percent=percent or 0)
-    ip_note = (" (Direct: may expose your own IP address)"
+    ip_note = (" " + t("(Direct: may expose your own IP address)")
                if record.request.connection is ConnectionMode.DIRECT else "")
 
     run = manager.running.get(record.id)
@@ -113,53 +114,53 @@ def build_row(
         speed = time_left = DASH
         if activity is Activity.DOWNLOADING:
             if percent is None:
-                status, bar = "Downloading", Bar.BUSY
+                status, bar = t("Downloading"), Bar.BUSY
             if run.speed:
                 speed = f"{format_size(int(run.speed))}/s"
             if run.eta is not None:
                 time_left = format_duration(run.eta)
         elif activity is Activity.PAUSING:
-            status, bar = "Pausing", Bar.PAUSED
+            status, bar = t("Pausing"), Bar.PAUSED
         else:
             bar = Bar.BUSY
-            status = {Activity.STARTING: "Starting",
-                      Activity.SAVING: "Combining/Saving",
-                      Activity.CANCELLING: "Cancelling"}[activity]
+            status = t({Activity.STARTING: "Starting",
+                        Activity.SAVING: "Combining/Saving",
+                        Activity.CANCELLING: "Cancelling"}[activity])
         return Row(second=Action.PAUSE, second_enabled=not stopping,
                    second_hint="", status=status, bar=bar, speed=speed,
                    time=time_left, **common)
 
     # Not running. If every slot is taken, it waits for its turn.
     if manager.running and not manager.has_slot():
-        ip_note += " (waits for a free place)"
+        ip_note += " " + t("(waits for a free place)")
     if manager.is_waiting(record.id):
         hold = manager.hold_for(record)
         left = manager.gap_left(record)
         if hold is not None:
-            status = "On hold"
+            status = t("On hold")
         elif left:
-            status = f"Waiting {left} s"
+            status = t("Waiting {} s").format(left)
         else:
-            status = "Waiting"
+            status = t("Waiting")
         paused_bar = Bar.PAUSED if record.downloaded is not None else Bar.NONE
         if manager.queue_paused and hold is None:
             # "Pause queue": everything waiting is paused; each can be resumed.
             return Row(second=Action.RESUME, second_enabled=True,
-                       second_hint=ip_note, status="Paused",
+                       second_hint=ip_note, status=t("Paused"),
                        bar=Bar.PAUSED if record.downloaded is not None else Bar.NONE,
                        **common)
         if manager.can_start_now(record.id):
             return Row(second=Action.START, second_enabled=True,
-                       second_hint=" (skips the rest of the wait)",
+                       second_hint=" " + t("(skips the rest of the wait)"),
                        status=status, bar=paused_bar, **common)
         return Row(second=Action.PAUSE, second_enabled=True, second_hint="",
                    status=status, bar=paused_bar, **common)
     if manager.retry_waiting(record.id):
         return Row(second=Action.RETRY, second_enabled=True, second_hint=ip_note,
-                   status=f"Retrying in {manager.retry.remaining} s",
+                   status=t("Retrying in {} s").format(manager.retry.remaining),
                    bar=Bar.PAUSED, **common)
     if record.state is RecordState.ERROR:
         return Row(second=Action.RETRY, second_enabled=True, second_hint=ip_note,
-                   status="Error", is_error=True, **common)
+                   status=t("Error"), is_error=True, **common)
     return Row(second=Action.RESUME, second_enabled=True, second_hint=ip_note,
-               status="Paused", bar=Bar.PAUSED, **common)
+               status=t("Paused"), bar=Bar.PAUSED, **common)

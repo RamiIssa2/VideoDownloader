@@ -9,6 +9,7 @@ playlist saved in another folder is another group.
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from app.i18n import t
 from app.core.models import DownloadRecord, RecordState
 
 
@@ -47,7 +48,7 @@ def build_entries(records: Iterable[DownloadRecord]) -> list[Entry]:
             return
         group = Group(
             key=min(r.id for r in run), playlist_id=run[0].playlist_id or "",
-            title=run[0].request.folder.name or "Playlist",
+            title=run[0].request.folder.name or t("Playlist"),
             record_ids=tuple(r.id for r in run))
         entries.append(Entry(None, group))
         entries.extend(Entry(r.id, group) for r in run)
@@ -78,9 +79,9 @@ def summarize(records: list[DownloadRecord]) -> Summary:
     total = len(records)
     finished = sum(1 for r in records if not r.is_unfinished)
     failed = sum(1 for r in records if r.state is RecordState.ERROR)
-    text = f"{finished} of {total} finished"
+    text = t("{} of {} finished").format(finished, total)
     if failed:
-        text += f", {failed} failed"
+        text += t(", {} failed").format(failed)
     done = sum(100 if not r.is_unfinished else (r.percent or 0) for r in records)
     return Summary(text, done / total if total else 0, total - finished)
 

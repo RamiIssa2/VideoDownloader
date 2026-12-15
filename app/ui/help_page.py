@@ -3,11 +3,13 @@ first-run guide again."""
 
 import html
 
-from PySide6.QtCore import QPoint, QEvent, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QEvent, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QListWidget, QPushButton, QScrollArea,
     QVBoxLayout, QWidget)
 
+from app import i18n
 from app.ui.help_content import HELP
 from app.ui.widgets.page_header import PageHeader, add_section
 
@@ -35,6 +37,9 @@ class HelpPage(QWidget):
         self.nav.setObjectName("sectionNav")
         self.nav.setFixedWidth(190)
         self.nav.setFrameShape(QFrame.Shape.NoFrame)
+        self.nav.setWordWrap(True)            # a long title continues on a new line
+        self.nav.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         outer.addWidget(self.nav)
 
         self.scroll = QScrollArea()
@@ -51,7 +56,8 @@ class HelpPage(QWidget):
         self._titles: list[QLabel] = []
         for title, text in HELP:
             label, body_layout = add_section(layout, self.tr(title),
-                                             first=not self._titles)
+                                             first=not self._titles,
+                                             indent_right=i18n.text_is_rtl())
             body = QLabel(_paragraphs(self.tr(text)))
             body.setTextFormat(Qt.TextFormat.RichText)
             body.setWordWrap(True)
@@ -85,7 +91,21 @@ class HelpPage(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802 (Qt's name)
         super().showEvent(event)
+        self._fit_nav()
         QTimer.singleShot(0, self._fit_tail)
+
+    def _fit_nav(self) -> None:
+        """Give every title the height of its lines (Qt would keep one line)."""
+        self.nav.ensurePolished()
+        metrics = QFontMetrics(self.nav.font())
+        # The list is 190 wide: minus its padding (8 each side), the item's
+        # padding (12 each side) and a little room.
+        width = self.nav.width() - 16 - 24 - 8
+        for row in range(self.nav.count()):
+            item = self.nav.item(row)
+            lines = metrics.boundingRect(
+                0, 0, width, 10000, Qt.TextFlag.TextWordWrap, item.text()).height()
+            item.setSizeHint(QSize(self.nav.width() - 16, lines + 18))
 
     def _fit_tail(self) -> None:
         last = self._titles[-1]

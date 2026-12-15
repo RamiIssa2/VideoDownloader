@@ -25,7 +25,8 @@ class PageHeader(QWidget):
 
 
 def add_section(layout: QVBoxLayout, title: str, first: bool,
-                max_width: int = 0, spacing: int = BODY_SPACING) -> tuple[QLabel, QVBoxLayout]:
+                max_width: int = 0, spacing: int = BODY_SPACING,
+                indent_right: bool = False) -> tuple[QLabel, QVBoxLayout]:
     """Add a section title to `layout`; returns the title and the layout for
     the section's content, which is indented under it."""
     if not first:
@@ -37,7 +38,8 @@ def add_section(layout: QVBoxLayout, title: str, first: bool,
     if max_width:
         holder.setMaximumWidth(max_width)
     body = QVBoxLayout(holder)
-    body.setContentsMargins(INDENT, 0, 0, 0)
+    body.setContentsMargins(0 if indent_right else INDENT, 0,
+                            INDENT if indent_right else 0, 0)
     body.setSpacing(spacing)
     layout.addWidget(holder)
     return label, body

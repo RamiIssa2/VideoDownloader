@@ -51,6 +51,9 @@ class InstanceListener(QObject):
                         self._server.errorString())
         self._server.newConnection.connect(self._on_connection)
 
+    def close(self) -> None:
+        self._server.close()
+
     def _on_connection(self) -> None:
         while self._server.hasPendingConnections():
             socket = self._server.nextPendingConnection()

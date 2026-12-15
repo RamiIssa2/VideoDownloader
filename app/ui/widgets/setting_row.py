@@ -116,6 +116,10 @@ class SettingRow(QFrame):
         top.setSpacing(16)
         self.label = QLabel(text)
         self.label.setWordWrap(True)
+        # Names stay on the left, whatever the language (Arabic text would
+        # otherwise move to the right).
+        self.label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignAbsolute
+                                | Qt.AlignmentFlag.AlignVCenter)
         top.addWidget(self.label, 1)
         top.addWidget(control, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         column.addWidget(self._top)
@@ -124,7 +128,8 @@ class SettingRow(QFrame):
         if note:
             label = plain_label("muted")
             label.setText(note)
-            label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+            label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft
+                                | Qt.AlignmentFlag.AlignAbsolute)
             column.addWidget(label)
         for extra in extras:
             column.addWidget(extra)

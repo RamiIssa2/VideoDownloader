@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
+from app.i18n import t
 from app.core.models import ConnectionMode
 from app.engine.process import ProcessResult, run_process
 
@@ -77,9 +78,9 @@ def fetch_latest(connection: ConnectionMode, timeout: float = CHECK_TIMEOUT_SECO
         tag = str(data["tag_name"])
     except Exception as error:               # network, timeout, bad answer
         log.warning("Update check failed: %s", type(error).__name__)
-        raise UpdateError("The check didn't work. Try again later.") from error
+        raise UpdateError(t("The check didn't work. Try again later.")) from error
     if not parse_version(tag):
-        raise UpdateError("The answer wasn't understood. Try again later.")
+        raise UpdateError(t("The answer wasn't understood. Try again later."))
     return tag
 
 
@@ -162,13 +163,13 @@ def update_ytdlp(tools_dir: Path, tag: str, connection: ConnectionMode,
     one is put back."""
     before = ytdlp_version(tools_dir, runner)
     if before is None:
-        return UpdateResult(False, "yt-dlp doesn't run, so it can't be updated.")
+        return UpdateResult(False, t("yt-dlp doesn't run, so it can't be updated."))
     try:
         backup = _make_backup(tools_dir, before)
     except OSError:
         log.warning("Backup failed", exc_info=True)
-        return UpdateResult(False, "The old version couldn't be saved first, so "
-                                   "nothing was changed.")
+        return UpdateResult(False, t("The old version couldn't be saved first, so "
+                                     "nothing was changed."))
     command = [str(tools_dir / "yt-dlp.exe"), *_proxy(connection),
                "--update-to", f"stable@{tag}"]
     timed_out = False
@@ -183,34 +184,35 @@ def update_ytdlp(tools_dir: Path, tag: str, connection: ConnectionMode,
     if after is None:                                  # the new file is broken
         _put_back(tools_dir, backup)
         log.warning("Update gave a broken yt-dlp; the old one was put back")
-        return UpdateResult(False, f"The new file didn't run, so yt-dlp {before} "
-                                   "was put back.")
+        return UpdateResult(False, t("The new file didn't run, so yt-dlp {} was put back."
+                                     ).format(before))
     if parse_version(after) >= parse_version(tag):
         log.info("yt-dlp updated from %s to %s", before, after)
-        return UpdateResult(True, f"yt-dlp is now {after}.")
+        return UpdateResult(True, t("yt-dlp is now {}.").format(after))
     log.warning("Update didn't change yt-dlp (exit %s)", code)
     if timed_out:
-        return UpdateResult(False, f"The update took too long. yt-dlp is still {after}. "
-                                   "Try again with a better connection.")
-    return UpdateResult(False, f"The update didn't work. yt-dlp is still {after}.")
+        return UpdateResult(False, t("The update took too long. yt-dlp is still {}. "
+                                     "Try again with a better connection."
+                                     ).format(after))
+    return UpdateResult(False, t("The update didn't work. yt-dlp is still {}.").format(after))
 
 
 def restore_backup(tools_dir: Path, runner: Runner = run_process) -> UpdateResult:
     """Put the backed-up yt-dlp back, if it runs."""
     version = backup_version(tools_dir)
     if version is None:
-        return UpdateResult(False, "There is no earlier version saved.")
+        return UpdateResult(False, t("There is no earlier version saved."))
     backup = tools_dir / BACKUP_DIR / f"yt-dlp-{version}.exe"
     try:
         _put_back(tools_dir, backup)
     except OSError:
         log.warning("Restore failed", exc_info=True)
-        return UpdateResult(False, "The earlier version couldn't be put back.")
+        return UpdateResult(False, t("The earlier version couldn't be put back."))
     now = ytdlp_version(tools_dir, runner)
     if now is None:
-        return UpdateResult(False, "The earlier version doesn't run.")
+        return UpdateResult(False, t("The earlier version doesn't run."))
     log.info("yt-dlp restored to %s", now)
-    return UpdateResult(True, f"yt-dlp is back to {now}.")
+    return UpdateResult(True, t("yt-dlp is back to {}.").format(now))
 
 
 def _put_back(tools_dir: Path, backup: Path) -> None:

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.i18n import t
 from app.core.filters import RecordFilter
 from app.ui.widgets.popup_place import show_under
 
@@ -57,7 +58,7 @@ class _FilterPanel(QFrame):
             heading.setObjectName("muted")
             self._layout.addWidget(heading)
             for value in values:
-                box = QCheckBox(value)
+                box = QCheckBox(t(value))
                 box.setChecked(value in chosen)
                 box.toggled.connect(
                     lambda on, v=value, c=chosen: self._toggle(c, v, on))

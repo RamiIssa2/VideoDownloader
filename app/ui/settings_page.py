@@ -4,7 +4,7 @@ import logging
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QListWidget,
     QPushButton,
     QScrollArea,
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.output import AUDIO_FORMATS, LABELS, VIDEO_FORMATS
+from app import i18n
 from app.infra import autostart
 from app.infra.settings import Settings
 from app.sites.registry import SOURCES
@@ -42,6 +44,8 @@ _CHOOSE = "__choose__"      # the Choose folder entry of the folder dropdowns
 
 
 class SettingsPage(QWidget):
+    restart_requested = Signal()      # the person chose "Restart now" after a language change
+
     def __init__(
         self, settings: Settings, controller: DownloadsController
     ) -> None:
@@ -121,6 +125,11 @@ class SettingsPage(QWidget):
 
         # ----- Preferences -----
         body = self._section(layout, self.tr("Preferences"))
+        self.language = self._choice(
+            tuple(i18n.LANGUAGES.items()), self._on_language)
+        body.addWidget(SettingRow(
+            self.tr("Language"), self.language, self.tr(
+                "The app asks to restart to change the language.")))
         self.after_queue = self._choice(
             (("nothing", self.tr("Do nothing")), ("close", self.tr("Close the app")),
              ("shutdown", self.tr("Shut down the PC"))), self._on_after_queue)
@@ -381,6 +390,22 @@ class SettingsPage(QWidget):
     def _on_after_queue(self) -> None:
         self._settings.after_queue = self.after_queue.currentData()
 
+    def _on_language(self) -> None:
+        code = self.language.currentData()
+        if code == self._settings.language:
+            return
+        self._settings.language = code
+        # The question is shown in the language that is running now.
+        box = QMessageBox(self)
+        box.setWindowTitle(self.tr("Language"))
+        box.setText(self.tr("The new language starts after a restart. Restart "
+                            "the app now?"))
+        now = box.addButton(self.tr("Restart now"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(self.tr("Later"), QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is now:
+            self.restart_requested.emit()
+
     def _on_auto_update(self, on: bool) -> None:
         self._settings.auto_update_check = on
         self.update_gap_row.setVisible(on)
@@ -428,7 +453,7 @@ class SettingsPage(QWidget):
                    self.page_size, self.details_wait, self.auto_retry, self.gap,
                    self.direct, self.theme, self.text_size, self.speed, self.parallel,
                    self.notify, self.detailed_logs, self.after_queue,
-                   self.autostart, self.auto_update, self.update_gap)
+                   self.autostart, self.auto_update, self.update_gap, self.language)
         for widget in widgets:
             widget.blockSignals(True)
         self.direct.setChecked(s.youtube_remember_direct)
@@ -445,6 +470,7 @@ class SettingsPage(QWidget):
         self._select(self.after_queue, s.after_queue)
         self.notify.setChecked(s.notify)
         self.autostart.setChecked(s.start_with_windows)
+        self._select(self.language, s.language)
         self.auto_update.setChecked(s.auto_update_check)
         self._select(self.update_gap, s.update_gap)
         self.update_gap_row.setVisible(s.auto_update_check)

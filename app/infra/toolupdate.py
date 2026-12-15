@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app.i18n import t
 from app.core.models import ConnectionMode
 from app.engine.process import ProcessResult, run_process
 from app.infra import tool_sources as src
@@ -121,30 +122,30 @@ def update_tools(components, tools_dir: Path, connection: ConnectionMode,
         except ts.ToolError:
             log.warning("Could not put back %s", name, exc_info=True)
     if broken:
-        return ts.SetupResult(False, "The new {} didn't run, so the old version was "
-                                     "put back.".format(" and ".join(broken)), result.done)
+        return ts.SetupResult(False, t("The new {} didn't run, so the old version was "
+                                       "put back.").format(" and ".join(broken)), result.done)
     if not result.ok:
         return result
     parts = []
     for name in result.done:
         old, new = before.get(name), after.get(name)
         parts.append(f"{name} {new}" if old == new else f"{name} {old} → {new}")
-    return ts.SetupResult(True, "Updated: " + ", ".join(parts) + "." if parts
-                          else "Nothing to update.", result.done)
+    return ts.SetupResult(True, t("Updated: {}.").format(", ".join(parts)) if parts
+                          else t("Nothing to update."), result.done)
 
 
 def restore_tools(tools_dir: Path, runner: Runner = run_process) -> updates.UpdateResult:
     """Put the saved ffmpeg and deno back (the ones that have a backup)."""
     saved = ts.backups(tools_dir)
     if not saved:
-        return updates.UpdateResult(False, "There is no earlier version saved.")
+        return updates.UpdateResult(False, t("There is no earlier version saved."))
     try:
         for name in saved:
             ts.restore_component(tools_dir, name)
     except (ts.ToolError, OSError) as error:
         log.warning("Restoring the tools failed: %s", error)
         return updates.UpdateResult(False, str(error) if isinstance(error, ts.ToolError)
-                                    else "The earlier versions couldn't be put back.")
+                                    else t("The earlier versions couldn't be put back."))
     now = installed_versions(tools_dir, runner)
-    shown = ", ".join(f"{n} {now.get(n) or 'not found'}" for n in saved)
-    return updates.UpdateResult(True, f"Back to: {shown}.")
+    shown = ", ".join(f"{n} {now.get(n) or t('not found')}" for n in saved)
+    return updates.UpdateResult(True, t("Back to: {}.").format(shown))

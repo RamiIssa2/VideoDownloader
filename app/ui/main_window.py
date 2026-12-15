@@ -94,8 +94,9 @@ class MainWindow(QMainWindow):
         self._add_page(self.tr("Downloads"), self.section, self._top,
                        self.show_downloads)
         self._add_page(self.tr("Logs"), LogPage(LOGS_DIR), self._bottom)
-        self._add_page(self.tr("Settings"),
-                       SettingsPage(settings, self.controller), self._bottom)
+        settings_page = SettingsPage(settings, self.controller)
+        settings_page.restart_requested.connect(self.request_restart)
+        self._add_page(self.tr("Settings"), settings_page, self._bottom)
         self.help = HelpPage()
         self._add_page(self.tr("Help"), self.help, self._bottom)
         self.about = AboutPage(settings, TOOLS_DIR, self.controller)
@@ -128,6 +129,7 @@ class MainWindow(QMainWindow):
         self.floating.toast.changed.connect(self._place_floating)
         self.about.notice.connect(self.floating.toast.show_text)
         self._tray = None
+        self.restart_pending = False       # set while the app closes to start again
         self._watcher = QueueWatcher()
         self.controller.changed.connect(self._check_queue)
         self.about.repair_requested.connect(self._show_tools_page)
@@ -398,6 +400,14 @@ class MainWindow(QMainWindow):
                 and hasattr(self, "downloads")):
             self.downloads.check_files()
 
+    def request_restart(self) -> None:
+        """Close the app; main() then starts it again (a language change)."""
+        self.restart_pending = True
+        self.restore_from_tray()
+        self.close()                  # asks first if a download is running
+        if self.isVisible():          # the person said no: no restart
+            self.restart_pending = False
+
     def closeEvent(self, event) -> None:
         if self.controller.is_downloading():
             answer = QMessageBox.question(
@@ -407,6 +417,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
+                self.restart_pending = False
                 event.ignore()
                 return
         self.new_download.shutdown()

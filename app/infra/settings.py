@@ -36,6 +36,8 @@ class Settings:
         first-run guide was seen (it is shown again only from the Help page)."""
         self.after_queue = "nothing"
         keep = {"guide_seen": True} if self.guide_seen else {}
+        if self.language != "en":
+            keep["language"] = self.language      # a reset must not switch language
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             temporary = self._path.with_suffix(".tmp")
@@ -66,6 +68,16 @@ class Settings:
         self._write("download_folder", str(folder))
 
     # ----- first-run guide
+
+    @property
+    def language(self) -> str:
+        """The language of the app ("en" or "ar"); takes effect at the next start."""
+        value = self._read().get("language")
+        return value if value in ("en", "ar") else "en"
+
+    @language.setter
+    def language(self, code: str) -> None:
+        self._write("language", code if code in ("en", "ar") else "en")
 
     @property
     def tray_hint_seen(self) -> bool:
