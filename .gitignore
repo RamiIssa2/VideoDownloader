@@ -26,3 +26,6 @@ cookies*.txt
 
 # Working notes (not part of the project)
 /PROJECT_NOTES.md
+
+# Course folder
+/course/
